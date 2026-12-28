@@ -1,0 +1,24 @@
+{
+  "appId": "com.ausruch.cubixdual",
+  "appName": "Cubix Dual",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#101e45",
+    "preferredContentMode": "mobile",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 350,
+      "launchAutoHide": false,
+      "backgroundColor": "#101e45",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#101e45"
+    }
+  }
+}

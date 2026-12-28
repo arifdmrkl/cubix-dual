@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Seed Rooms: rooms/{seed}
+    match /rooms/{seed} {
+      allow read: if true;
+
+      // Anyone can initialize a brand-new room with resetEpoch == 1
+      allow create: if request.resource.data.seed == seed
+        && request.resource.data.leader is string
+        && request.resource.data.leader.size() >= 1
+        && request.resource.data.leader.size() <= 18
+        && request.resource.data.resetEpoch == 1;
+
+      // Leader-only room reset: strictly enforces that resetBy matches the room leader
+      // and resetEpoch increments by exactly +1
+      allow update: if request.resource.data.seed == seed
+        && request.resource.data.resetEpoch == resource.data.resetEpoch + 1
+        && request.resource.data.leader is string
+        && request.resource.data.leader.size() >= 1
+        && request.resource.data.leader.size() <= 18
+        && request.resource.data.resetBy is string
+        && request.resource.data.resetBy.lower() == resource.data.leader.lower();
+
+      allow delete: if false;
+
+      // Epoch Scores: rooms/{seed}/epochs/{epoch}/scores/{playerKey}
+      match /epochs/{epoch}/scores/{playerKey} {
+        allow read: if true;
+
+        allow create, update: if isValidScore(request.resource.data, seed);
+        allow delete: if false;
+      }
+    }
+
+    // Server-side anti-cheat plausibility checks enforced by Google Cloud Firestore
+    function isValidScore(d, seed) {
+      return d.seed == seed
+        && d.playerName is string
+        && d.playerName.size() >= 1
+        && d.playerName.size() <= 18
+        && d.score is int && d.score >= 0
+        && d.levelReached is int && d.levelReached >= 1
+        && d.maxCombo is int && d.maxCombo >= 0
+        && d.movesCount is int && d.movesCount >= 1
+        && d.totalLines is int && d.totalLines >= 0
+        && d.durationMs is int && d.durationMs >= 150
+        && d.proofToken is string && d.proofToken.matches('^[0-9A-F]{16}$')
+        && d.moveHash is string && d.moveHash.matches('^[0-9A-F]{8}$')
+        && d.maxCombo <= d.totalLines
+        && d.totalLines <= d.movesCount * 6
+        && d.levelReached <= (d.movesCount / 2) + 2
+        && (d.movesCount < 4 || d.durationMs >= d.movesCount * 150)
+        && d.score <= (d.movesCount * 12) + (d.totalLines * 260) + (d.maxCombo * d.totalLines * 40) + (d.levelReached * 400);
+    }
+  }
+}

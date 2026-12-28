@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Cubix Dual" />
+  <meta name="theme-color" content="#0d1938" />
+  <title>Cubix Dual</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+  <link rel="icon" type="image/png" href="./icons/icon-512.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-combo-tier="0">
+  <div class="bg-atmosphere" aria-hidden="true"></div>
+
+  <!-- ================= MAIN MENU SCREEN ================= -->
+  <section id="screen-home" class="screen-home" aria-label="Ana Menü">
+    <div class="home-inner">
+      <div class="home-lang-row">
+        <div class="lang-toggle" role="group" aria-label="Dil / Language">
+          <button id="btn-home-lang-tr" class="lang-btn active" type="button">TR</button>
+          <button id="btn-home-lang-en" class="lang-btn" type="button">EN</button>
+        </div>
+      </div>
+
+      <div class="home-hero">
+        <canvas id="home-logo-canvas" class="home-logo-canvas" width="96" height="96" aria-hidden="true"></canvas>
+        <h1 class="home-title">CUBIX <span>DUAL</span></h1>
+        <p class="home-tagline" data-i18n="tagline">8×8 Strateji &amp; Kombo Bulmacası</p>
+      </div>
+
+      <div class="home-modes">
+        <button id="btn-play-classic" class="mode-card mode-card-classic" type="button">
+          <div class="mode-card-top">
+            <span class="mode-card-title" data-i18n="mode_classic">Klasik</span>
+            <span class="mode-card-badge">
+              <span class="badge-crown" aria-hidden="true">👑</span>
+              <span id="home-classic-best">0</span>
+            </span>
+          </div>
+          <p class="mode-card-desc" data-i18n="mode_classic_desc">Boş 8×8 tahtada kendi rekorunu kır.</p>
+        </button>
+
+        <button id="btn-play-adventure" class="mode-card mode-card-adventure" type="button">
+          <div class="mode-card-top">
+            <span class="mode-card-title" data-i18n="mode_adventure">Macera</span>
+            <span id="home-adventure-level" class="mode-card-badge badge-adv">★ BÖLÜM 1</span>
+          </div>
+          <p class="mode-card-desc" data-i18n="mode_adventure_desc">Dolu bölümlerde kristalleri topla ve zorluğu aş.</p>
+        </button>
+
+        <button id="btn-play-friends" class="mode-card mode-card-friends" type="button">
+          <div class="mode-card-top">
+            <span class="mode-card-title" data-i18n="mode_friends">Arkadaşlar</span>
+            <span id="home-friends-seed" class="mode-card-badge badge-friends">⚡ KODLA YARIŞ</span>
+          </div>
+          <p class="mode-card-desc" data-i18n="mode_friends_desc">Aynı seed koduyla aynı bölümleri geç, liderlik tablosunda yarış.</p>
+        </button>
+      </div>
+
+      <!-- Live Block Style Picker -->
+      <div class="style-section">
+        <div class="style-section-head">
+          <span class="style-section-label" data-i18n="block_style_title">BLOK STİLİ</span>
+          <span id="home-style-desc" class="style-section-desc">Parlak 3D cam &amp; jelibon</span>
+        </div>
+        <div id="home-style-grid" class="style-grid" role="radiogroup" aria-label="Blok stili seç"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GAMEPLAY SCREEN ================= -->
+  <div id="screen-game" class="app-shell hidden">
+    <div class="top-bar">
+      <button id="btn-home" class="home-back-btn" type="button" aria-label="Ana Menüye dön">
+        <span class="back-chevron" aria-hidden="true">‹</span>
+        <span data-i18n="menu_btn">Menü</span>
+      </button>
+
+      <button id="game-mode-chip" class="mode-chip" type="button">KLASİK</button>
+
+      <div class="hud-actions">
+        <button id="btn-leaderboard" class="icon-btn hidden" type="button" aria-label="Liderlik tablosu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+            <path d="M4 22h16"></path>
+            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+          </svg>
+        </button>
+
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="Sesi aç veya kapat">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button id="btn-menu" class="icon-btn" type="button" aria-label="Ayarlar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Dynamic Mode HUD -->
+    <header class="hud">
+      <div id="hud-best-box" class="info-pill" aria-label="En yüksek skor">
+        <svg class="crown-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M3 18h18v2H3v-2zm0-2L5 7l4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+        </svg>
+        <div class="info-meta">
+          <span class="info-label" data-i18n="best_label">EN İYİ</span>
+          <span id="best-value" class="info-value gold">0</span>
+        </div>
+      </div>
+
+      <div id="hud-level-box" class="info-pill hidden" aria-label="Bölüm">
+        <span id="hud-level-icon" class="level-badge-icon" aria-hidden="true">★</span>
+        <div class="info-meta">
+          <span id="level-num-label" class="info-label">BÖLÜM 1</span>
+          <span id="level-title-val" class="info-value level-name">Başlangıç</span>
+        </div>
+      </div>
+
+      <div class="score-center">
+        <div id="classic-score-wrap">
+          <div id="score-value" class="score-value">0</div>
+        </div>
+
+        <div id="adventure-goal-wrap" class="goal-box hidden">
+          <div class="goal-header">
+            <span id="goal-icon" class="goal-icon" aria-hidden="true">◆</span>
+            <span id="goal-text" class="goal-text">0 / 4</span>
+          </div>
+          <div class="goal-bar">
+            <div id="goal-bar-fill" class="goal-bar-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div id="combo-pill" class="combo-pill hidden">
+          <span id="combo-text">KOMBO x2</span>
+          <span id="combo-dots" class="combo-dots" aria-hidden="true">
+            <span class="combo-dot active"></span>
+            <span class="combo-dot active"></span>
+            <span class="combo-dot active"></span>
+          </span>
+        </div>
+      </div>
+
+      <div id="hud-adv-score" class="info-pill right-pill hidden">
+        <div class="info-meta right-align">
+          <span id="adv-score-label" class="info-label">SKOR</span>
+          <span id="adv-score-value" class="info-value">0</span>
+        </div>
+      </div>
+      <div id="hud-right-spacer" class="hud-spacer"></div>
+    </header>
+
+    <main id="stage" class="stage">
+      <canvas id="game-canvas" aria-label="Cubix Dual 8x8 oyun tahtası"></canvas>
+    </main>
+
+    <!-- Combo x4 Joker Action Bar -->
+    <div id="joker-bar" class="joker-bar">
+      <button id="btn-joker" class="joker-btn locked" type="button" disabled aria-label="Kombo x4 Jokeri">
+        <span class="joker-icon" aria-hidden="true">🃏</span>
+        <span id="joker-btn-label" class="joker-label">JOKER (Kombo x4)</span>
+        <span id="joker-count-badge" class="joker-badge hidden">×1</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= FRIENDS / SEED LOBBY & LEADERBOARD MODAL ================= -->
+  <div id="modal-friends" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="friends-title">
+    <div class="modal-card modal-friends-card">
+      <div class="friends-head">
+        <div>
+          <h2 id="friends-title" class="modal-title friends-title" data-i18n="friends_title">Arkadaşlarla Yarış</h2>
+          <p class="modal-subtitle friends-sub" data-i18n="friends_sub">Aynı seed kodu = Birebir aynı bölümler ve bloklar</p>
+        </div>
+        <button id="btn-friends-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="friends-form">
+        <div class="field-group">
+          <label class="field-label" for="input-player-name" data-i18n="player_name_label">OYUNCU ADIN</label>
+          <input id="input-player-name" class="text-input" type="text" maxlength="18" placeholder="Örn: Ahmet" data-i18n-ph="player_name_ph" autocomplete="off" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="input-seed-code" data-i18n="seed_code_label">ODA / SEED KODU</label>
+          <div class="seed-row">
+            <input id="input-seed-code" class="text-input seed-input" type="text" maxlength="16" placeholder="ABCD-1234" autocomplete="off" />
+            <button id="btn-gen-seed" class="small-action-btn" type="button" data-i18n="btn_new_seed">Yeni</button>
+            <button id="btn-copy-seed" class="small-action-btn" type="button" data-i18n="btn_share_seed">Paylaş</button>
+          </div>
+        </div>
+
+        <button id="btn-start-seeded" class="btn-primary" type="button">Bu Kodla Oyna</button>
+      </div>
+
+      <!-- Live Leaderboard Section -->
+      <div class="lb-section">
+        <div class="lb-head">
+          <span class="lb-title" data-i18n="lb_title">LİDERLİK TABLOSU</span>
+          <div class="lb-head-right">
+            <span id="lb-status-pill" class="lb-status-pill">○ Yerel</span>
+            <button id="btn-lb-refresh" class="mini-refresh-btn" type="button" title="Yenile">↻</button>
+          </div>
+        </div>
+
+        <div id="lb-list" class="lb-list">
+          <div class="lb-empty" data-i18n="lb_empty">Bu kodda henüz skor yok. İlk oynayan sen ol!</div>
+        </div>
+
+        <!-- Room Leader bar (only Leader can reset the seed room) -->
+        <div class="leader-bar">
+          <span id="lb-leader-label" class="leader-label">👑 Oda Lideri: -</span>
+          <button id="btn-reset-room" class="leader-reset-btn hidden" type="button" data-i18n="lb_reset_btn">Odayı Sıfırla</button>
+        </div>
+
+        <!-- Import signed share code -->
+        <div class="import-row">
+          <input id="input-share-code" class="text-input import-input" type="text" placeholder="Arkadaşının BB1-... skor kodunu yapıştır" data-i18n-ph="import_ph" autocomplete="off" />
+          <button id="btn-import-code" class="small-action-btn" type="button" data-i18n="btn_import">Ekle</button>
+        </div>
+        <div id="friends-feedback" class="friends-feedback hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Adventure / Seeded Level Complete Modal -->
+  <div id="modal-level-complete" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lc-title">
+    <div class="modal-card modal-victory">
+      <div class="victory-stars" aria-hidden="true">★ ★ ★</div>
+      <h2 id="lc-title" class="modal-title">Bölüm Geçildi!</h2>
+      <p id="lc-subtitle" class="modal-subtitle">Bölüm 1 tamamlandı.</p>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <div id="lc-score-label" class="stat-tile-label">SKOR</div>
+          <div id="lc-score" class="stat-tile-val">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label" data-i18n="max_combo_label">EN YÜKSEK KOMBO</div>
+          <div id="lc-combo" class="stat-tile-val gold">-</div>
+        </div>
+      </div>
+
+      <button id="btn-next-level" class="btn-primary" type="button">Sonraki Bölüm →</button>
+      <button id="btn-replay-level" class="btn-secondary" type="button">Bölümü Tekrar Oyna</button>
+    </div>
+  </div>
+
+  <!-- Game Over Modal -->
+  <div id="modal-gameover" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="go-title">
+    <div class="modal-card">
+      <div id="go-new-best" class="new-best-badge hidden" data-i18n="go_new_best">★ YENİ REKOR ★</div>
+      <h2 id="go-title" class="modal-title">Oyun Bitti!</h2>
+      <p id="go-subtitle" class="modal-subtitle">Kalan bloklar için tahtada yer kalmadı.</p>
+      <div id="go-sync-note" class="sync-note hidden"></div>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <div class="stat-tile-label" data-i18n="score_label">SKOR</div>
+          <div id="go-score" class="stat-tile-val">0</div>
+        </div>
+        <div class="stat-tile">
+          <div id="go-second-label" class="stat-tile-label">EN İYİ</div>
+          <div id="go-best" class="stat-tile-val gold">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label" data-i18n="cleared_label">PATLATILAN</div>
+          <div id="go-lines" class="stat-tile-val">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label" data-i18n="max_combo_label">EN YÜKSEK KOMBO</div>
+          <div id="go-combo" class="stat-tile-val">-</div>
+        </div>
+      </div>
+
+      <button id="btn-play-again" class="btn-primary" type="button">Tekrar Oyna</button>
+      <button id="btn-go-share" class="btn-secondary hidden" type="button" data-i18n="go_copy_score">Skor Kodunu Kopyala (Paylaş)</button>
+      <button id="btn-go-leaderboard" class="btn-secondary hidden" type="button" data-i18n="go_view_lb">Liderlik Tablosunu Gör</button>
+      <button id="btn-go-home" class="btn-secondary" type="button" data-i18n="go_home">Ana Menüye Dön</button>
+    </div>
+  </div>
+
+  <!-- ================= COMBO x4 JOKER SWAP MODAL ================= -->
+  <div id="modal-joker" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joker-title">
+    <div class="modal-card modal-joker-card">
+      <div class="friends-head">
+        <div>
+          <h2 id="joker-title" class="modal-title friends-title" data-i18n="joker_modal_title">🃏 Parça Değiştir</h2>
+          <p class="modal-subtitle friends-sub" data-i18n="joker_modal_sub">Önce değişecek bloğu, sonra yeni bloğu seç</p>
+        </div>
+        <button id="btn-joker-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="joker-step">
+        <div class="joker-step-label" data-i18n="joker_step1">1. DEĞİŞTİRECEĞİN BLOK (TEPSİDEN SEÇ)</div>
+        <div id="joker-tray-grid" class="joker-choice-grid"></div>
+      </div>
+
+      <div class="joker-arrow" aria-hidden="true">↓</div>
+
+      <div class="joker-step">
+        <div class="joker-step-label" data-i18n="joker_step2">2. YENİ BLOK SEÇENEKLERİ (3 SEÇENEK)</div>
+        <div id="joker-options-grid" class="joker-choice-grid"></div>
+      </div>
+
+      <button id="btn-joker-cancel" class="btn-secondary" type="button" data-i18n="joker_cancel">Vazgeç (Joker Harcanmaz)</button>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-menu" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    <div class="modal-card">
+      <h2 id="menu-title" class="modal-title" data-i18n="settings_title">Ayarlar</h2>
+      <p id="menu-subtitle" class="modal-subtitle">Cubix Dual • Klasik</p>
+
+      <div id="menu-level-picker" class="level-picker hidden">
+        <span class="level-picker-label" data-i18n="settings_adv_level">Macera Bölümü</span>
+        <div class="level-stepper">
+          <button id="btn-lvl-prev" class="step-btn" type="button" aria-label="Önceki bölüm">‹</button>
+          <span id="lbl-lvl-select" class="step-val">Bölüm 1</span>
+          <button id="btn-lvl-next" class="step-btn" type="button" aria-label="Sonraki bölüm">›</button>
+        </div>
+      </div>
+
+      <div class="menu-style-box">
+        <span class="menu-style-title" data-i18n="block_style_short">Blok Stili</span>
+        <div id="menu-style-pills" class="menu-style-pills"></div>
+      </div>
+
+      <div class="settings-list">
+        <div class="setting-row">
+          <span data-i18n="settings_lang">Dil / Language</span>
+          <div class="lang-toggle" role="group" aria-label="Dil / Language">
+            <button id="btn-menu-lang-tr" class="lang-btn active" type="button">TR</button>
+            <button id="btn-menu-lang-en" class="lang-btn" type="button">EN</button>
+          </div>
+        </div>
+        <label class="setting-row">
+          <span data-i18n="settings_sound">Ses Efektleri</span>
+          <span class="switch">
+            <input id="toggle-sound" type="checkbox" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="setting-row">
+          <span data-i18n="settings_haptics">Titreşim (Haptic)</span>
+          <span class="switch">
+            <input id="toggle-haptics" type="checkbox" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+
+      <button id="btn-resume" class="btn-primary" type="button" data-i18n="settings_resume">Devam Et</button>
+      <button id="btn-restart" class="btn-secondary" type="button">Yeni Oyun Başlat</button>
+      <button id="btn-menu-home" class="btn-secondary" type="button" data-i18n="settings_home">Ana Menüye Dön</button>
+    </div>
+  </div>
+
+  <script src="./js/i18n.js"></script>
+  <script src="./js/shapes.js"></script>
+  <script src="./js/anticheat.js"></script>
+  <script src="./js/sprites.js"></script>
+  <script src="./js/levels.js"></script>
+  <script src="./js/engine.js"></script>
+  <script src="./js/firebase-provider.js"></script>
+  <script src="./js/leaderboard.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/particles.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

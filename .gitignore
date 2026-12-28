@@ -1,0 +1,14 @@
+# Dependencies & build outputs
+node_modules/
+ios/
+build/
+Payload/
+*.ipa
+
+# Local Wi-Fi test leaderboard data
+leaderboard-data.json
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+*.log

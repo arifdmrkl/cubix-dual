@@ -1,0 +1,25 @@
+{
+  "name": "Cubix Dual",
+  "short_name": "Cubix Dual",
+  "description": "8x8 strateji, kombo ve arkadaşlarla seed yarışı bulmaca oyunu",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101e45",
+  "theme_color": "#101e45",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "./icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
