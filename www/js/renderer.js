@@ -323,18 +323,29 @@
       ctx.restore();
     }
 
-    // 4. Connected ghost preview of snapped piece
+    // 4. Crisp, unmistakably clear ghost preview of snapped piece
     if (dragState && dragState.active && dragState.snap) {
       const piece = dragState.piece;
       const snap = dragState.snap;
       ctx.save();
-      ctx.globalAlpha = hasPreviewClear ? 0.58 : 0.40;
+      ctx.globalAlpha = hasPreviewClear ? 0.68 : 0.48;
       for (let i = 0; i < piece.shape.cells.length; i++) {
         const cell = piece.shape.cells[i];
         const gx = L.gridX + (snap.col + cell.c) * L.cellSize;
         const gy = L.gridY + (snap.row + cell.r) * L.cellSize;
         const sprite = this.sprites.getBlockSprite(L.cellSize, piece.colorId, tier, cell, hasPreviewClear);
         ctx.drawImage(sprite, gx, gy, L.cellSize, L.cellSize);
+      }
+      // Subtle bright landing outline so player sees exact drop lock at a glance
+      ctx.globalAlpha = hasPreviewClear ? 0.92 : 0.65;
+      ctx.strokeStyle = hasPreviewClear ? '#FFF7B0' : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < piece.shape.cells.length; i++) {
+        const cell = piece.shape.cells[i];
+        const gx = L.gridX + (snap.col + cell.c) * L.cellSize + 1.5;
+        const gy = L.gridY + (snap.row + cell.r) * L.cellSize + 1.5;
+        BlockBlast.roundRect(ctx, gx, gy, L.cellSize - 3, L.cellSize - 3, Math.max(4, L.cellSize * 0.16));
+        ctx.stroke();
       }
       ctx.restore();
     }

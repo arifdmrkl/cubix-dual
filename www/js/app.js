@@ -159,7 +159,10 @@
       targetY: 0,
       scale: 0.74,
       liftY: 0,
+      startTime: 0,
       snap: null,
+      lastValidSnap: null,
+      lastValidSnapTime: 0,
       potentialClears: null,
     };
 
@@ -1003,13 +1006,13 @@
       }, 150);
     });
 
-    this.canvas.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
-    this.canvas.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+    this.stageEl.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+    this.stageEl.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
 
-    this.canvas.addEventListener('pointerdown', this._onPointerDown.bind(this));
-    this.canvas.addEventListener('pointermove', this._onPointerMove.bind(this));
-    this.canvas.addEventListener('pointerup', this._onPointerUp.bind(this));
-    this.canvas.addEventListener('pointercancel', this._onPointerCancel.bind(this));
+    this.stageEl.addEventListener('pointerdown', this._onPointerDown.bind(this));
+    window.addEventListener('pointermove', this._onPointerMove.bind(this));
+    window.addEventListener('pointerup', this._onPointerUp.bind(this));
+    window.addEventListener('pointercancel', this._onPointerCancel.bind(this));
 
     this.soundBtn.addEventListener('click', function () {
       self.sound.setSoundEnabled(!self.sound.soundEnabled);
@@ -1122,18 +1125,27 @@
 
   App.prototype._hitTestTray = function (x, y) {
     const L = this.renderer.layout;
-    if (y < L.trayY - 20 || y > L.trayY + L.trayHeight + 28) return -1;
-    if (x < L.boardX - 18 || x > L.boardX + L.boardSize + 18) return -1;
+    // Generous touch area: starts 38px above tray and extends to the full bottom of the stage
+    if (y < L.trayY - 38 || y > this.renderer.height + 32) return -1;
 
+    // 1. Direct lane hit: tapping anywhere in a piece's 1/3 column grabs it immediately!
+    const rawLane = Math.floor((x - L.boardX) / L.slotWidth);
+    const lane = Math.max(0, Math.min(2, rawLane));
+    if (this.engine.tray[lane]) {
+      return lane;
+    }
+
+    // 2. Smart fallback when touched lane is empty: grab nearest remaining piece comfortably
     let bestSlot = -1;
     let bestDist = Infinity;
+    const maxFallbackDist = L.slotWidth * 1.18;
     for (let i = 0; i < 3; i++) {
       if (!this.engine.tray[i]) continue;
       const center = L.slotCenters[i];
       const dx = x - center.x;
-      const dy = y - center.y;
+      const dy = (y - center.y) * 0.65;
       const dist = Math.hypot(dx, dy);
-      if (dist < bestDist && Math.abs(dx) <= L.slotWidth * 0.62) {
+      if (dist < bestDist && Math.abs(dx) <= maxFallbackDist) {
         bestDist = dist;
         bestSlot = i;
       }
@@ -1141,7 +1153,7 @@
     return bestSlot;
   };
 
-  App.prototype._computeSnap = function (piece, centerX, centerY) {
+  App.prototype._computeSnap = function (piece, centerX, centerY, prevSnap) {
     const L = this.renderer.layout;
     const shape = piece.shape;
     const topLeftX = centerX - (shape.cols * L.cellSize) / 2;
@@ -1150,11 +1162,12 @@
     const floatCol = (topLeftX - L.gridX) / L.cellSize;
     const floatRow = (topLeftY - L.gridY) / L.cellSize;
 
+    // Reject if dragged well outside the board bounds
     if (
-      floatCol < -1.2 ||
-      floatRow < -1.2 ||
-      floatCol > BlockBlast.BOARD_SIZE - shape.cols + 1.2 ||
-      floatRow > BlockBlast.BOARD_SIZE - shape.rows + 1.2
+      floatCol < -1.6 ||
+      floatRow < -1.6 ||
+      floatCol > BlockBlast.BOARD_SIZE - shape.cols + 1.6 ||
+      floatRow > BlockBlast.BOARD_SIZE - shape.rows + 1.6
     ) {
       return null;
     }
@@ -1162,20 +1175,42 @@
     const baseRow = Math.round(floatRow);
     const baseCol = Math.round(floatCol);
 
+    // Anti-jitter hysteresis: if still very close to previous valid snap, keep it steady!
+    if (
+      prevSnap &&
+      this.engine.canPlace(shape, prevSnap.row, prevSnap.col) &&
+      Math.hypot(prevSnap.row - floatRow, prevSnap.col - floatCol) <= 0.56
+    ) {
+      return { row: prevSnap.row, col: prevSnap.col };
+    }
+
+    // Exact rounded cell check first
     if (this.engine.canPlace(shape, baseRow, baseCol)) {
       return { row: baseRow, col: baseCol };
     }
 
+    // Forgiving magnetic search (+/- 2 cells, up to 1.35 cells radius) with line-clear preference
     let best = null;
-    let bestDist = 0.68;
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
+    let bestScore = Infinity;
+    const maxRadius = 1.35;
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
         if (dr === 0 && dc === 0) continue;
         const r = baseRow + dr;
         const c = baseCol + dc;
+        if (r < 0 || c < 0 || r + shape.rows > BlockBlast.BOARD_SIZE || c + shape.cols > BlockBlast.BOARD_SIZE) {
+          continue;
+        }
         const dist = Math.hypot(r - floatRow, c - floatCol);
-        if (dist < bestDist && this.engine.canPlace(shape, r, c)) {
-          bestDist = dist;
+        if (dist > maxRadius) continue;
+        if (!this.engine.canPlace(shape, r, c)) continue;
+
+        // Slight magnet preference for placements that complete a row/column when nearly equidistant
+        const clears = this.engine.getPotentialClears(shape, r, c);
+        const clearBonus = clears.rows.length + clears.cols.length > 0 ? 0.14 : 0;
+        const score = dist - clearBonus;
+        if (score < bestScore) {
+          bestScore = score;
           best = { row: r, col: c };
         }
       }
@@ -1196,9 +1231,10 @@
 
     const L = this.renderer.layout;
     const isTouch = e.pointerType === 'touch';
+    // Comfortable thumb clearance: clears your fingertip cleanly while keeping Row 7 easy to reach!
     const liftY = isTouch
-      ? Math.max(74, L.cellSize * 1.9 + piece.shape.rows * L.cellSize * 0.22)
-      : L.cellSize * 0.12;
+      ? Math.max(48, L.cellSize * 1.25 + piece.shape.rows * L.cellSize * 0.16)
+      : L.cellSize * 0.1;
 
     const trayCell = this.renderer.getTrayCellSizeForShape(piece.shape);
 
@@ -1210,18 +1246,21 @@
     this.drag.pointerX = pt.x;
     this.drag.pointerY = pt.y;
     this.drag.liftY = liftY;
+    this.drag.startTime = performance.now();
     this.drag.x = L.slotCenters[slotIndex].x;
     this.drag.y = L.slotCenters[slotIndex].y;
     this.drag.targetX = pt.x;
     this.drag.targetY = pt.y - liftY;
     this.drag.scale = trayCell / L.cellSize;
     this.drag.snap = null;
+    this.drag.lastValidSnap = null;
+    this.drag.lastValidSnapTime = 0;
     this.drag.potentialClears = null;
 
-    try { this.canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    try { this.stageEl.setPointerCapture(e.pointerId); } catch (err) {}
 
     this.sound.playPickup(this.engine.combo);
-    this._updateDragSnap();
+    this._updateDragSnap(true);
     this._requestRender();
   };
 
@@ -1232,17 +1271,19 @@
     this.drag.pointerY = pt.y;
     this.drag.targetX = pt.x;
     this.drag.targetY = pt.y - this.drag.liftY;
-    this._updateDragSnap();
+    this._updateDragSnap(false);
     this._requestRender();
   };
 
-  App.prototype._updateDragSnap = function () {
+  App.prototype._updateDragSnap = function (isPickup) {
     if (!this.drag.active || !this.drag.piece) return;
     const prevSnap = this.drag.snap;
-    const snap = this._computeSnap(this.drag.piece, this.drag.targetX, this.drag.targetY);
+    const snap = this._computeSnap(this.drag.piece, this.drag.targetX, this.drag.targetY, prevSnap);
     this.drag.snap = snap;
 
     if (snap) {
+      this.drag.lastValidSnap = snap;
+      this.drag.lastValidSnapTime = performance.now();
       this.drag.potentialClears = this.engine.getPotentialClears(
         this.drag.piece.shape,
         snap.row,
@@ -1252,6 +1293,8 @@
         const previewLines = this.drag.potentialClears.rows.length + this.drag.potentialClears.cols.length;
         if (previewLines > 0) {
           this.sound.playSnapPreview(previewLines, this.engine.combo);
+        } else if (!isPickup && this.drag.pointerType === 'touch') {
+          this.sound.haptic('light');
         }
       }
     } else {
@@ -1262,13 +1305,36 @@
   App.prototype._onPointerUp = function (e) {
     if (!this.drag.active || e.pointerId !== this.drag.pointerId) return;
 
+    const L = this.renderer.layout;
     const pt = this._getCanvasPoint(e);
-    this.drag.targetX = pt.x;
-    this.drag.targetY = pt.y - this.drag.liftY;
-    this._updateDragSnap();
+    const moveOnLift = Math.hypot(pt.x - this.drag.pointerX, pt.y - this.drag.pointerY);
+
+    // Only recompute snap on liftoff if pointer actually moved > 6px (prevents thumb-roll cancellation!)
+    if (moveOnLift > 6) {
+      this.drag.targetX = pt.x;
+      this.drag.targetY = pt.y - this.drag.liftY;
+      this._updateDragSnap(false);
+    }
 
     const trayIndex = this.drag.trayIndex;
-    const snap = this.drag.snap;
+    let snap = this.drag.snap;
+
+    // Liftoff jitter grace: if a valid snap was active within the last 160ms and finger is NOT back in tray cancel zone
+    const inTrayCancelZone = pt.y > L.trayY + L.trayHeight * 0.65;
+    if (
+      !snap &&
+      !inTrayCancelZone &&
+      this.drag.lastValidSnap &&
+      performance.now() - this.drag.lastValidSnapTime <= 160 &&
+      this.engine.canPlace(this.drag.piece.shape, this.drag.lastValidSnap.row, this.drag.lastValidSnap.col)
+    ) {
+      const shape = this.drag.piece.shape;
+      const snapCx = L.gridX + (this.drag.lastValidSnap.col + shape.cols * 0.5) * L.cellSize;
+      const snapCy = L.gridY + (this.drag.lastValidSnap.row + shape.rows * 0.5) * L.cellSize;
+      if (Math.hypot(this.drag.targetX - snapCx, this.drag.targetY - snapCy) <= L.cellSize * 1.75) {
+        snap = this.drag.lastValidSnap;
+      }
+    }
 
     this._resetDrag();
 
@@ -1293,6 +1359,8 @@
     this.drag.trayIndex = -1;
     this.drag.piece = null;
     this.drag.snap = null;
+    this.drag.lastValidSnap = null;
+    this.drag.lastValidSnapTime = 0;
     this.drag.potentialClears = null;
   };
 
@@ -1857,10 +1925,26 @@
     }
 
     if (this.drag.active) {
-      const follow = 1 - Math.exp(-34 * dt);
-      this.drag.x += (this.drag.targetX - this.drag.x) * follow;
-      this.drag.y += (this.drag.targetY - this.drag.y) * follow;
-      this.drag.scale += (1.0 - this.drag.scale) * (1 - Math.exp(-24 * dt));
+      let desiredX = this.drag.targetX;
+      let desiredY = this.drag.targetY;
+
+      // Subtle magnetic pull toward valid snapped cell so placement feels locked & effortless
+      if (this.drag.snap && this.drag.piece) {
+        const L = this.renderer.layout;
+        const shape = this.drag.piece.shape;
+        const snapCx = L.gridX + (this.drag.snap.col + shape.cols * 0.5) * L.cellSize;
+        const snapCy = L.gridY + (this.drag.snap.row + shape.rows * 0.5) * L.cellSize;
+        desiredX = desiredX * 0.72 + snapCx * 0.28;
+        desiredY = desiredY * 0.72 + snapCy * 0.28;
+      }
+
+      // Smooth 80ms pickup lift, then near-instant 1:1 finger tracking (zero sluggish lag!)
+      const pickupElapsed = now - (this.drag.startTime || 0);
+      const followRate = pickupElapsed < 85 ? 36 : 75;
+      const follow = 1 - Math.exp(-followRate * dt);
+      this.drag.x += (desiredX - this.drag.x) * follow;
+      this.drag.y += (desiredY - this.drag.y) * follow;
+      this.drag.scale += (1.0 - this.drag.scale) * (1 - Math.exp(-34 * dt));
     }
 
     this.particles.update(dt);
