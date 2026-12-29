@@ -151,6 +151,8 @@
       pointerType: 'mouse',
       trayIndex: -1,
       piece: null,
+      grabStartX: 0,
+      grabStartY: 0,
       pointerX: 0,
       pointerY: 0,
       x: 0,
@@ -898,6 +900,24 @@
         self.engine.saveState();
       }
     });
+    window.addEventListener('pageshow', function () {
+      self.sound.resume();
+      if (self.currentScreen === 'game') self._requestRender();
+    });
+    window.addEventListener('focus', function () {
+      self.sound.resume();
+      if (self.currentScreen === 'game') self._requestRender();
+    });
+    // iOS WKWebView requires a user gesture to recover from 'interrupted' AudioContext after screen lock
+    document.addEventListener(
+      'touchstart',
+      function () {
+        if (self.sound.wasInterrupted || (self.sound.ctx && self.sound.ctx.state !== 'running')) {
+          self.sound.unlock();
+        }
+      },
+      { passive: true }
+    );
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         self._stopLoop();
@@ -1231,9 +1251,9 @@
 
     const L = this.renderer.layout;
     const isTouch = e.pointerType === 'touch';
-    // Comfortable thumb clearance: clears your fingertip cleanly while keeping Row 7 easy to reach!
+    // Generous upward lift so block starts right at the board's bottom edge and reaches Row 0 with minimal thumb travel!
     const liftY = isTouch
-      ? Math.max(48, L.cellSize * 1.25 + piece.shape.rows * L.cellSize * 0.16)
+      ? Math.max(66, L.cellSize * 1.65 + piece.shape.rows * L.cellSize * 0.14)
       : L.cellSize * 0.1;
 
     const trayCell = this.renderer.getTrayCellSizeForShape(piece.shape);
@@ -1243,6 +1263,8 @@
     this.drag.pointerType = e.pointerType;
     this.drag.trayIndex = slotIndex;
     this.drag.piece = piece;
+    this.drag.grabStartX = pt.x;
+    this.drag.grabStartY = pt.y;
     this.drag.pointerX = pt.x;
     this.drag.pointerY = pt.y;
     this.drag.liftY = liftY;
@@ -1264,13 +1286,29 @@
     this._requestRender();
   };
 
+  App.prototype._calcTouchTarget = function (pt) {
+    // Accelerated one-handed touch sensitivity (1.26x X, 1.42x Y) so you reach Row 0 from the tray with minimal thumb stretch!
+    const sensX = this.drag.pointerType === 'touch' ? 1.26 : 1.0;
+    const sensY = this.drag.pointerType === 'touch' ? 1.42 : 1.0;
+    return {
+      x: this.drag.grabStartX + (pt.x - this.drag.grabStartX) * sensX,
+      y: this.drag.grabStartY + (pt.y - this.drag.grabStartY) * sensY - this.drag.liftY,
+    };
+  };
+
   App.prototype._onPointerMove = function (e) {
     if (!this.drag.active || e.pointerId !== this.drag.pointerId) return;
     const pt = this._getCanvasPoint(e);
     this.drag.pointerX = pt.x;
     this.drag.pointerY = pt.y;
-    this.drag.targetX = pt.x;
-    this.drag.targetY = pt.y - this.drag.liftY;
+    const tgt = this._calcTouchTarget(pt);
+    this.drag.targetX = tgt.x;
+    this.drag.targetY = tgt.y;
+    // Instant zero-lag tracking once initial 40ms lift completes
+    if (performance.now() - this.drag.startTime >= 40) {
+      this.drag.x = tgt.x;
+      this.drag.y = tgt.y;
+    }
     this._updateDragSnap(false);
     this._requestRender();
   };
@@ -1293,8 +1331,6 @@
         const previewLines = this.drag.potentialClears.rows.length + this.drag.potentialClears.cols.length;
         if (previewLines > 0) {
           this.sound.playSnapPreview(previewLines, this.engine.combo);
-        } else if (!isPickup && this.drag.pointerType === 'touch') {
-          this.sound.haptic('light');
         }
       }
     } else {
@@ -1311,8 +1347,9 @@
 
     // Only recompute snap on liftoff if pointer actually moved > 6px (prevents thumb-roll cancellation!)
     if (moveOnLift > 6) {
-      this.drag.targetX = pt.x;
-      this.drag.targetY = pt.y - this.drag.liftY;
+      const tgt = this._calcTouchTarget(pt);
+      this.drag.targetX = tgt.x;
+      this.drag.targetY = tgt.y;
       this._updateDragSnap(false);
     }
 
@@ -1925,26 +1962,17 @@
     }
 
     if (this.drag.active) {
-      let desiredX = this.drag.targetX;
-      let desiredY = this.drag.targetY;
-
-      // Subtle magnetic pull toward valid snapped cell so placement feels locked & effortless
-      if (this.drag.snap && this.drag.piece) {
-        const L = this.renderer.layout;
-        const shape = this.drag.piece.shape;
-        const snapCx = L.gridX + (this.drag.snap.col + shape.cols * 0.5) * L.cellSize;
-        const snapCy = L.gridY + (this.drag.snap.row + shape.rows * 0.5) * L.cellSize;
-        desiredX = desiredX * 0.72 + snapCx * 0.28;
-        desiredY = desiredY * 0.72 + snapCy * 0.28;
-      }
-
-      // Smooth 80ms pickup lift, then near-instant 1:1 finger tracking (zero sluggish lag!)
+      // Crisp 40ms pop-up from tray, then instant zero-lag 1:1 finger tracking (no sluggish mud feel!)
       const pickupElapsed = now - (this.drag.startTime || 0);
-      const followRate = pickupElapsed < 85 ? 36 : 75;
-      const follow = 1 - Math.exp(-followRate * dt);
-      this.drag.x += (desiredX - this.drag.x) * follow;
-      this.drag.y += (desiredY - this.drag.y) * follow;
-      this.drag.scale += (1.0 - this.drag.scale) * (1 - Math.exp(-34 * dt));
+      if (pickupElapsed < 40) {
+        const follow = 1 - Math.exp(-52 * dt);
+        this.drag.x += (this.drag.targetX - this.drag.x) * follow;
+        this.drag.y += (this.drag.targetY - this.drag.y) * follow;
+      } else {
+        this.drag.x = this.drag.targetX;
+        this.drag.y = this.drag.targetY;
+      }
+      this.drag.scale += (1.0 - this.drag.scale) * (1 - Math.exp(-48 * dt));
     }
 
     this.particles.update(dt);

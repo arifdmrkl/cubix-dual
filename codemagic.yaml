@@ -43,6 +43,7 @@ workflows:
           fi
 
           cp ios-templates/PrivacyInfo.xcprivacy ios/App/App/PrivacyInfo.xcprivacy
+          cp ios-templates/AppDelegate.swift ios/App/App/AppDelegate.swift
 
           PLIST="ios/App/App/Info.plist"
           BUILD_NUM="${PROJECT_BUILD_NUMBER:-1}"
@@ -54,6 +55,18 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.0.0" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUM" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUM" "$PLIST"
+
+          # Adopt UIScene lifecycle (required by iOS 27+ when built with Xcode 27+)
+          /usr/libexec/PlistBuddy -c 'Delete :UIMainStoryboardFile' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest dict' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool false' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations dict' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication array' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string DefaultConfiguration' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string $(PRODUCT_MODULE_NAME).SceneDelegate' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneStoryboardFile string Main' "$PLIST"
       - name: Apply Xcode code signing settings
         script: |
           xcode-project use-profiles --project ios/App/App.xcodeproj

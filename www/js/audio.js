@@ -30,6 +30,9 @@
     this.soundEnabled = true;
     this.hapticsEnabled = true;
     this.blockStyle = 'crystal'; // 'crystal' | 'minimal' | 'neon' | 'wood'
+    this.wasInterrupted = false;
+    this.lastProbeTime = -1;
+    this.lastProbeWall = 0;
     this._loadSettings();
   }
 
@@ -70,25 +73,84 @@
     this.blockStyle = styleId || 'crystal';
   };
 
+  SoundManager.prototype._createContext = function () {
+    const AudioCtx = global.AudioContext || global.webkitAudioContext;
+    if (!AudioCtx) return;
+    const self = this;
+    this.ctx = new AudioCtx();
+    this.wasInterrupted = false;
+    this.lastProbeTime = -1;
+    this.lastProbeWall = 0;
+    this.ctx.onstatechange = function () {
+      if (!self.ctx) return;
+      if (self.ctx.state === 'interrupted' || self.ctx.state === 'closed') {
+        self.wasInterrupted = true;
+      } else if (self.ctx.state === 'running') {
+        self.wasInterrupted = false;
+      }
+    };
+    this._setupMasterBus();
+  };
+
+  SoundManager.prototype._recreateContext = function () {
+    try {
+      if (this.ctx && this.ctx.state !== 'closed') {
+        this.ctx.onstatechange = null;
+        this.ctx.close().catch(function () {});
+      }
+    } catch (e) {}
+    this.ctx = null;
+    this.masterOut = null;
+    this.noiseBuffer = null;
+    this._createContext();
+  };
+
   SoundManager.prototype.unlock = function () {
     if (!this.soundEnabled) return;
     try {
-      if (!this.ctx) {
-        const AudioCtx = global.AudioContext || global.webkitAudioContext;
-        if (!AudioCtx) return;
-        this.ctx = new AudioCtx();
-        this._setupMasterBus();
+      if (!this.ctx || this.ctx.state === 'closed') {
+        this._createContext();
       }
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume();
+      if (!this.ctx) return;
+
+      // Detect iOS WKWebView frozen/zombie AudioContext (common after screen lock or notification interruption)
+      const nowWall = Date.now();
+      const isFrozen =
+        this.wasInterrupted &&
+        this.ctx.state !== 'running';
+
+      const clockStuck =
+        this.ctx.state === 'running' &&
+        this.lastProbeWall > 0 &&
+        nowWall - this.lastProbeWall > 1200 &&
+        this.ctx.currentTime === this.lastProbeTime;
+
+      if (isFrozen || clockStuck || this.ctx.state === 'interrupted') {
+        this._recreateContext();
+      }
+
+      if (this.ctx && this.ctx.state !== 'running') {
+        const res = this.ctx.resume();
+        if (res && typeof res.catch === 'function') {
+          const self = this;
+          res.catch(function () {
+            self._recreateContext();
+          });
+        }
+      }
+
+      if (this.ctx) {
+        this.lastProbeTime = this.ctx.currentTime;
+        this.lastProbeWall = nowWall;
       }
     } catch (e) {}
   };
 
   SoundManager.prototype.suspend = function () {
     try {
+      this.wasInterrupted = true;
       if (this.ctx && this.ctx.state === 'running') {
-        this.ctx.suspend();
+        this.ctx.suspend().catch(function () {});
       }
     } catch (e) {}
   };
@@ -96,8 +158,28 @@
   SoundManager.prototype.resume = function () {
     if (!this.soundEnabled) return;
     try {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume();
+      if (!this.ctx || this.ctx.state === 'closed') {
+        this._createContext();
+        return;
+      }
+      // Handle BOTH 'suspended' AND iOS-specific 'interrupted' state!
+      if (this.ctx.state !== 'running') {
+        const self = this;
+        const p = this.ctx.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(
+            function () {
+              if (self.ctx && self.ctx.state !== 'running') {
+                self._recreateContext();
+              } else {
+                self.wasInterrupted = false;
+              }
+            },
+            function () {
+              self._recreateContext();
+            }
+          );
+        }
       }
     } catch (e) {}
   };
@@ -164,8 +246,9 @@
     gain.gain.linearRampToValueAtTime(peak, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
+    let filt = null;
     if (opts.filterFreq) {
-      const filt = ctx.createBiquadFilter();
+      filt = ctx.createBiquadFilter();
       filt.type = opts.filterType || 'bandpass';
       filt.frequency.setValueAtTime(opts.filterFreq, now);
       filt.Q.value = opts.filterQ || 2.2;
@@ -176,6 +259,13 @@
     }
 
     gain.connect(this.masterOut);
+    osc.onended = function () {
+      try {
+        osc.disconnect();
+        if (filt) filt.disconnect();
+        gain.disconnect();
+      } catch (e) {}
+    };
     osc.start(now);
     osc.stop(now + dur + 0.02);
   };
@@ -212,6 +302,13 @@
     src.connect(filt);
     filt.connect(gain);
     gain.connect(this.masterOut);
+    src.onended = function () {
+      try {
+        src.disconnect();
+        filt.disconnect();
+        gain.disconnect();
+      } catch (e) {}
+    };
     src.start(now);
     src.stop(now + dur + 0.01);
   };
