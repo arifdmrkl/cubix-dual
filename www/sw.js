@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cubix-dual-v11';
+const CACHE_NAME = 'cubix-dual-v12';
 const ASSETS = [
   './',
   './index.html',
