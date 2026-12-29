@@ -1,6 +1,6 @@
 # Cubix Dual (iOS & Web)
 
-**Cubix Dual** (`com.ausruch.cubixdual`) — 8×8 tahtada strateji, dinamik kombo temaları, 4 farklı blok stili (Kristal, Tuş, Neon, Ahşap), Kombo x4 Parça Değiştirme Jokeri, TR/EN dil desteği ve arkadaşlarla deterministik **Seed Yarışı** sunan modern bulmaca oyunu.
+**Cubix Dual** (`com.arifdmrkl.cubixdual`) — 8×8 tahtada strateji, dinamik kombo temaları, 4 farklı blok stili (Kristal, Tuş, Neon, Ahşap), Kombo x4 Parça Değiştirme Jokeri, TR/EN dil desteği ve arkadaşlarla deterministik **Seed Yarışı** sunan modern bulmaca oyunu.
 
 ---
 

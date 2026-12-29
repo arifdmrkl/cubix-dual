@@ -4,7 +4,7 @@
 - **Uygulama Adı (App Name):** `Cubix Dual`
 - **Alt Başlık (Subtitle — TR, max 30 kar.):** `8x8 Strateji & Arkadaş Yarışı`
 - **Alt Başlık (Subtitle — EN, max 30 kar.):** `8x8 Combo Puzzle & Seed Race`
-- **Bundle ID:** `com.ausruch.cubixdual`
+- **Bundle ID:** `com.arifdmrkl.cubixdual`
 - **Kategori:** Oyunlar → Bulmaca (Primary) / Strateji (Secondary)
 - **Yaş Derecelendirmesi:** `4+` (Reklam yok, satın alma yok, küfür filtresi ve gizleme aktif)
 - **Fiyat:** Ücretsiz (Uygulama içi satın alma yok)

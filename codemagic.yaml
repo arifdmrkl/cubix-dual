@@ -8,7 +8,7 @@ workflows:
     environment:
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.ausruch.cubixdual
+        bundle_identifier: com.arifdmrkl.cubixdual
       node: 20
       xcode: latest
       cocoapods: default
