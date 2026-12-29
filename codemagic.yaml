@@ -22,9 +22,12 @@ workflows:
             npx cap add ios
           fi
           npx cap sync ios
-          if [ ! -d "ios/App/App.xcworkspace" ]; then
-            cd ios/App && pod install && cd ../..
-          fi
+          # Xcode 27+ requires iOS deployment target >= 15.0 (Capacitor 6 defaults to 13.0)
+          sed -i '' -E "s/platform :ios, ['\"]([89]|1[0-4])\.[0-9]['\"]/platform :ios, '15.0'/g" ios/App/Podfile
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = "?([89]|1[0-4])\.[0-9]"?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+          cd ios/App && pod install && cd ../..
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = "?([89]|1[0-4])\.[0-9]"?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/Pods/Pods.xcodeproj/project.pbxproj
+          find ios/App/Pods -name "*.xcconfig" -exec sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = ([89]|1[0-4])\.[0-9]/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g' {} +
       - name: Inject App Store Icon, Splash, Privacy Manifest & Portrait-only Info.plist
         script: |
           ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
@@ -60,7 +63,7 @@ workflows:
           xcode-project build-ipa \
             --workspace ios/App/App.xcworkspace \
             --scheme App \
-            --archive-xcargs="TARGETED_DEVICE_FAMILY=1 MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=$BUILD_NUM"
+            --archive-xcargs="TARGETED_DEVICE_FAMILY=1 IPHONEOS_DEPLOYMENT_TARGET=15.0 MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=$BUILD_NUM"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
