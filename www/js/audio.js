@@ -251,6 +251,9 @@
       filt = ctx.createBiquadFilter();
       filt.type = opts.filterType || 'bandpass';
       filt.frequency.setValueAtTime(opts.filterFreq, now);
+      if (opts.filterFreqEnd) {
+        filt.frequency.exponentialRampToValueAtTime(Math.max(80, opts.filterFreqEnd), now + dur);
+      }
       filt.Q.value = opts.filterQ || 2.2;
       osc.connect(filt);
       filt.connect(gain);
@@ -359,16 +362,25 @@
         volume: 0.12,
       });
     } else if (style === 'neon') {
-      // Sleek cyber-chirp
+      // Punchy cyber-synth pickup: warm low-mid body + resonant neon saw sweep
+      this._click({ freq: 2400, freqEnd: 4600, q: 2.0, duration: 0.022, volume: 0.10 });
+      this._tone({
+        type: 'triangle',
+        freq: shiftSemitones(220, shift),
+        freqEnd: shiftSemitones(330, shift),
+        duration: 0.075,
+        volume: 0.19,
+      });
       this._tone({
         type: 'sawtooth',
-        freq: shiftSemitones(580, shift),
-        freqEnd: shiftSemitones(1120, shift),
-        duration: 0.065,
-        volume: 0.08,
-        filterType: 'bandpass',
-        filterFreq: 1800,
-        filterQ: 2.0,
+        freq: shiftSemitones(440, shift),
+        freqEnd: shiftSemitones(660, shift),
+        duration: 0.085,
+        volume: 0.14,
+        filterType: 'lowpass',
+        filterFreq: 2800,
+        filterFreqEnd: 1100,
+        filterQ: 3.4,
       });
     } else if (style === 'minimal') {
       // Snappy mechanical keycap micro-click
@@ -437,20 +449,41 @@
       this._tone({ type: 'sine', freq: base, freqEnd: base * 0.96, duration: 0.095, volume: 0.17 });
       this._tone({ type: 'triangle', freq: base * 2, duration: 0.045, volume: 0.07 });
     } else if (style === 'neon') {
-      // Tight resonant cyber-synth lock-in pluck
-      this._click({ freq: 3800, q: 2.2, duration: 0.02, volume: 0.11 });
-      const base = shiftSemitones(493.88, shift + sizeOffset);
+      // Fat, punchy synthwave lock-in ("tok" sub-bass thump + resonant lowpass detuned neon pluck)
+      this._click({ freq: 3200, freqEnd: 1400, q: 2.0, duration: 0.024, volume: 0.13 });
+      const base = shiftSemitones(329.63, shift + sizeOffset); // Warm E4 synth register
+      // Solid low-end synth thump for tactile "tok" weight on phone speakers
+      this._tone({
+        type: 'sine',
+        freq: base * 0.72,
+        freqEnd: base * 0.44,
+        duration: 0.11,
+        volume: 0.25,
+        attack: 0.002,
+      });
+      // Main resonant lowpass sawtooth pluck (sweeps bright -> warm!)
       this._tone({
         type: 'sawtooth',
-        freq: base * 1.25,
+        freq: base * 1.06,
         freqEnd: base,
-        duration: 0.09,
-        volume: 0.11,
-        filterType: 'bandpass',
-        filterFreq: 1650 + c * 260,
-        filterQ: 2.6,
+        duration: 0.125,
+        volume: 0.16,
+        filterType: 'lowpass',
+        filterFreq: 3200 + c * 320,
+        filterFreqEnd: 640 + c * 90,
+        filterQ: 3.8,
       });
-      this._tone({ type: 'sine', freq: base * 2, duration: 0.07, volume: 0.08 });
+      // Slight detuned second sawtooth voice (+1.007x) for wide analog neon chorus
+      this._tone({
+        type: 'sawtooth',
+        freq: base * 1.007,
+        duration: 0.115,
+        volume: 0.11,
+        filterType: 'lowpass',
+        filterFreq: 2600 + c * 280,
+        filterFreqEnd: 580 + c * 80,
+        filterQ: 3.2,
+      });
     } else if (style === 'minimal') {
       // Ultra-clean tactile keycap "clack-pop"
       this._click({ freq: 3000, freqEnd: 1600, q: 2.2, duration: 0.022, volume: 0.2 });
@@ -513,7 +546,17 @@
 
     // Crisp style-matched acoustic burst at clear impact
     if (style === 'neon') {
-      this._click({ freq: 1800, freqEnd: 5600, q: 1.8, duration: 0.09, volume: 0.14 });
+      this._click({ freq: 1400, freqEnd: 5200, q: 1.6, duration: 0.11, volume: 0.15 });
+      // Deep punchy synthwave bass impact at clear moment!
+      const bassRoot = SCALE[Math.min(SCALE.length - 5, baseIdx)] * 0.25;
+      this._tone({
+        type: 'sine',
+        freq: Math.max(115, bassRoot * 1.4),
+        freqEnd: Math.max(98, bassRoot),
+        duration: 0.24,
+        volume: 0.25,
+        attack: 0.003,
+      });
     } else if (style === 'wood') {
       this._click({ freq: 2600, q: 4.0, duration: 0.035, volume: 0.16 });
     } else if (style === 'minimal') {
@@ -529,17 +572,36 @@
       const delay = i * (c >= 4 ? 0.042 : 0.052);
 
       if (style === 'neon') {
+        // Rich analog lowpass synthwave lead + warm octave-down sub layer
         this._tone({
           type: 'sawtooth',
-          freq: freq,
+          freq: freq * 0.5,
+          duration: 0.26,
+          delay: delay,
+          volume: 0.16,
+          filterType: 'lowpass',
+          filterFreq: Math.min(4800, freq * 3.4),
+          filterFreqEnd: Math.max(420, freq * 0.85),
+          filterQ: 3.6,
+        });
+        this._tone({
+          type: 'sawtooth',
+          freq: freq * 0.5035,
           duration: 0.24,
           delay: delay,
-          volume: 0.095,
-          filterType: 'bandpass',
-          filterFreq: freq * 2.2,
-          filterQ: 2.4,
+          volume: 0.11,
+          filterType: 'lowpass',
+          filterFreq: Math.min(4400, freq * 3.0),
+          filterFreqEnd: Math.max(380, freq * 0.75),
+          filterQ: 3.0,
         });
-        this._tone({ type: 'sine', freq: freq * 2, duration: 0.18, delay: delay + 0.01, volume: 0.075 });
+        this._tone({
+          type: 'triangle',
+          freq: freq,
+          duration: 0.20,
+          delay: delay + 0.008,
+          volume: 0.10,
+        });
       } else if (style === 'wood') {
         // Warm bright marimba/xylophone cascade
         this._tone({ type: 'sine', freq: freq, duration: 0.22, delay: delay, volume: 0.17 });

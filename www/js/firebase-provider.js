@@ -17,7 +17,7 @@
     appId: '1:421321655451:web:8f2feb7ae12bcdc03db23e',
   };
 
-  const FETCH_TIMEOUT_MS = 5000;
+  const FETCH_TIMEOUT_MS = 9000;
 
   const DOC_BASE =
     'https://firestore.googleapis.com/v1/projects/' +
@@ -189,14 +189,12 @@
       fetchBoard: function (seed) {
         const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed);
         return getRoomMeta(norm).then(function (meta) {
-          if (!meta.exists) {
-            return { leader: '', resetEpoch: 1, entries: [] };
-          }
-          return listEpochScores(norm, meta.resetEpoch).then(function (entries) {
+          const epoch = meta.exists ? meta.resetEpoch : 1;
+          return listEpochScores(norm, epoch).then(function (entries) {
             const topName = entries.length > 0 ? entries[0].playerName : '';
             return {
               leader: meta.leader || topName || '',
-              resetEpoch: meta.resetEpoch,
+              resetEpoch: epoch,
               entries: entries,
             };
           });
@@ -225,6 +223,9 @@
                   resetEpoch: epoch,
                   resetBy: leader,
                   updatedAt: Date.now(),
+                }).catch(function () {
+                  // Room may have been created concurrently by a friend — continue writing our score!
+                  return null;
                 });
 
             const scorePath =

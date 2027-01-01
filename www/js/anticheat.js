@@ -39,8 +39,22 @@
   }
 
   function normalizeSeedCode(raw) {
-    const cleaned = String(raw || '')
-      .toUpperCase()
+    const str = String(raw || '').trim().toUpperCase();
+    if (!str) return '';
+
+    // 1. If user pasted a full WhatsApp/SMS invite or URL, extract the XXXX-YYYY seed code directly!
+    const inviteMatch = str.match(/(?:SEED=|KODU:\s*|CODE:\s*|\b)([A-Z0-9]{4}-[A-Z0-9]{4})\b/);
+    if (inviteMatch && inviteMatch[1]) {
+      return inviteMatch[1];
+    }
+
+    // 2. Strip spaces/punctuation; if it's an 8-char alphanumeric code typed without dash (e.g. "ga56duyd" or "GA56 DUYD"), format as XXXX-YYYY!
+    const alnumOnly = str.replace(/[^A-Z0-9]/g, '');
+    if (alnumOnly.length === 8 && str.indexOf('-') === -1) {
+      return alnumOnly.slice(0, 4) + '-' + alnumOnly.slice(4);
+    }
+
+    const cleaned = str
       .replace(/[^A-Z0-9-]/g, '')
       .replace(/-+/g, '-')
       .replace(/^-|-$/g, '')

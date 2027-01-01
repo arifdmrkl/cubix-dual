@@ -439,18 +439,22 @@
     this._syncStartSeededButton(seed);
     this._openModal(this.friendsModal);
 
-    // If currently in an active seeded run with moves made, push latest score first then refresh!
-    const syncFirst =
+    // Immediately fetch live scores for the current seed so user doesn't wait on submit round-trips!
+    this._refreshLeaderboard(seed);
+
+    // If currently in an active seeded run with moves made, also push latest score and refresh live input seed!
+    if (
       this.currentScreen === 'game' &&
       this.engine.mode === 'seeded' &&
       this.engine.runTracker &&
       this.engine.runTracker.movesCount > 0
-        ? this._submitCurrentSeededProgress()
-        : Promise.resolve();
-
-    syncFirst.then(function () {
-      self._refreshLeaderboard(seed);
-    });
+    ) {
+      this._submitCurrentSeededProgress().then(function () {
+        if (!self.friendsModal.classList.contains('hidden')) {
+          self._refreshLeaderboard(self.inputSeedCode.value);
+        }
+      });
+    }
 
     // Live auto-refresh every 4 seconds while modal is open so Wi-Fi friends update automatically!
     this._stopLeaderboardPolling();
@@ -617,9 +621,11 @@
         : this._t('lb_status_local');
 
     const hiddenMap = this._getHiddenPlayers();
-    const visibleEntries = (entries || []).filter(function (e) {
+    const allEntries = entries || [];
+    const visibleEntries = allEntries.filter(function (e) {
       return e && e.playerName && !hiddenMap[String(e.playerName).toLowerCase().trim()];
     });
+    const hiddenInRoom = allEntries.length - visibleEntries.length;
 
     this.lbList.innerHTML = '';
     if (visibleEntries.length === 0) {
@@ -627,7 +633,6 @@
       empty.className = 'lb-empty';
       empty.textContent = this._t('lb_empty');
       this.lbList.appendChild(empty);
-      return;
     }
 
     const medals = ['🥇', '🥈', '🥉'];
@@ -675,19 +680,47 @@
       hideBtn.className = 'lb-hide-btn';
       hideBtn.title = this._t('lb_hide_title');
       hideBtn.textContent = '✕';
-      (function (pName) {
-        hideBtn.addEventListener('click', function () {
+      (function (pName, btn) {
+        let armed = false;
+        let timer = null;
+        btn.addEventListener('click', function () {
+          if (!armed) {
+            armed = true;
+            btn.textContent = '?';
+            btn.title = self._t('lb_hide_confirm');
+            timer = setTimeout(function () {
+              armed = false;
+              btn.textContent = '✕';
+            }, 3000);
+            return;
+          }
+          if (timer) clearTimeout(timer);
           self._hidePlayer(pName);
           self._setFriendsFeedback(self._t('lb_hidden_msg', { name: pName }), false);
           self._renderLeaderboardList(entries, source);
         });
-      })(e.playerName);
+      })(e.playerName, hideBtn);
 
       row.appendChild(rank);
       row.appendChild(player);
       row.appendChild(scoreEl);
       row.appendChild(hideBtn);
       this.lbList.appendChild(row);
+    }
+
+    if (hiddenInRoom > 0) {
+      const unhideBtn = document.createElement('button');
+      unhideBtn.type = 'button';
+      unhideBtn.className = 'btn-secondary';
+      unhideBtn.style.marginTop = '6px';
+      unhideBtn.style.padding = '7px 10px';
+      unhideBtn.style.fontSize = '12px';
+      unhideBtn.textContent = this._t('lb_unhide_btn', { n: hiddenInRoom });
+      unhideBtn.addEventListener('click', function () {
+        try { localStorage.removeItem('cubix_dual_hidden_players_v1'); } catch (err) {}
+        self._renderLeaderboardList(entries, source);
+      });
+      this.lbList.appendChild(unhideBtn);
     }
   };
 
@@ -840,7 +873,12 @@
       });
     });
     this.inputSeedCode.addEventListener('input', function () {
-      const norm = BlockBlast.AntiCheat.normalizeSeedCode(self.inputSeedCode.value);
+      const raw = self.inputSeedCode.value;
+      const norm = BlockBlast.AntiCheat.normalizeSeedCode(raw);
+      // If user pasted an entire invite message or 8-char code without dash, normalize input cleanly
+      if (raw.length > 16 || (raw.replace(/[^A-Za-z0-9]/g, '').length === 8 && raw.indexOf('-') === -1 && norm.indexOf('-') === 4)) {
+        self.inputSeedCode.value = norm;
+      }
       self._syncStartSeededButton(norm);
       if (self.seedInputDebounce) clearTimeout(self.seedInputDebounce);
       self.seedInputDebounce = setTimeout(function () {
@@ -849,7 +887,7 @@
         } else {
           self._renderLeaderboardList([], self.leaderboard.onlineMode || 'local');
         }
-      }, 220);
+      }, 180);
     });
     this.inputSeedCode.addEventListener('change', function () {
       const norm = BlockBlast.AntiCheat.normalizeSeedCode(self.inputSeedCode.value);
@@ -1567,8 +1605,13 @@
 
     this._syncHUD(false);
 
-    // Live Wi-Fi sync on every line clear in Seeded mode so friends see live progress!
-    if (this.engine.mode === 'seeded' && res.linesCleared > 0 && !res.levelComplete && !res.gameOver) {
+    // Live cloud sync on every line clear OR every 3rd placement in Seeded mode so friends see live progress right away!
+    if (
+      this.engine.mode === 'seeded' &&
+      !res.levelComplete &&
+      !res.gameOver &&
+      (res.linesCleared > 0 || (this.engine.piecesPlaced % 3 === 0))
+    ) {
       this._submitCurrentSeededProgress();
     }
 
