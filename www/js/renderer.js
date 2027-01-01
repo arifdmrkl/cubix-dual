@@ -203,15 +203,15 @@
       }
     }
 
-    // Frosted tray dock baked once!
+    // Frosted obsidian-slate tray dock baked once!
     BlockBlast.roundRect(ctx, L.boardX, L.trayY, L.boardSize, L.trayHeight, 20);
-    ctx.fillStyle = 'rgba(10, 19, 44, 0.62)';
+    ctx.fillStyle = 'rgba(15, 20, 34, 0.72)';
     ctx.fill();
     ctx.strokeStyle = theme.frameBorder;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.055)';
     ctx.lineWidth = 1;
     for (let s = 1; s <= 2; s++) {
       const dx = L.boardX + L.slotWidth * s;

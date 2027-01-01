@@ -272,7 +272,7 @@
           })
           .catch(function (err) {
             if (err && err.status === 403) {
-              return { ok: false, rejected: true, reason: 'Firebase güvenlik kuralları skoru reddetti.' };
+              return { ok: false, rejected: true, reason: 'Sunucu güvenlik kuralları skoru reddetti.' };
             }
             throw err;
           });
@@ -313,7 +313,7 @@
           })
           .catch(function (err) {
             if (err && err.status === 403) {
-              return { ok: false, rejected: true, reason: 'Firebase kuralları sıfırlamaya izin vermedi.' };
+              return { ok: false, rejected: true, reason: 'Sunucu kuralları sıfırlamaya izin vermedi.' };
             }
             throw err;
           });

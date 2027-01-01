@@ -58,6 +58,7 @@
     this.jokerBtnLabel = document.getElementById('joker-btn-label');
     this.jokerCountBadge = document.getElementById('joker-count-badge');
     this.jokerModal = document.getElementById('modal-joker');
+    this.btnJokerPeek = document.getElementById('btn-joker-peek');
     this.btnJokerClose = document.getElementById('btn-joker-close');
     this.btnJokerCancel = document.getElementById('btn-joker-cancel');
     this.jokerTrayGrid = document.getElementById('joker-tray-grid');
@@ -141,7 +142,8 @@
     this.lastSeededSubmission = null;
     this.seedInputDebounce = null;
     this.lbPollInterval = null;
-    this.lastFetchedRoom = { leader: '', resetEpoch: 1, entries: [] };
+    this.namePhInterval = null;
+    this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], fetchedFromRemote: false };
     this.resetConfirmArmed = false;
     this.resetConfirmTimer = null;
 
@@ -379,7 +381,7 @@
     this._renderHomeLogo();
   };
 
-  App.prototype._enterGameMode = function (mode, seedCode, serverResetEpoch) {
+  App.prototype._enterGameMode = function (mode, seedCode, serverResetEpoch, epochConfirmed) {
     this.sound.unlock();
     this.sound.playPickup(0);
 
@@ -388,9 +390,9 @@
       this.leaderboard.setLastSeed(norm);
       const localRoom = this.leaderboard.getLocalRoom(norm);
       const epoch = Math.max(serverResetEpoch || 1, localRoom.resetEpoch || 1);
-      const restored = this.engine.loadStateForMode('seeded', norm, epoch);
+      const restored = this.engine.loadStateForMode('seeded', norm, epoch, !!epochConfirmed);
       if (!restored) {
-        this.engine.startSeededRun(norm, epoch);
+        this.engine.startSeededRun(norm, epoch, !!epochConfirmed);
       }
       this.displayedScore = this.engine.seededTotalScore;
     } else {
@@ -452,6 +454,12 @@
 
     // Live auto-refresh every 4 seconds while modal is open so Wi-Fi friends update automatically!
     this._stopLeaderboardPolling();
+    this._rotatePlayerNamePlaceholder();
+    this.namePhInterval = setInterval(function () {
+      if (!self.friendsModal.classList.contains('hidden') && !self.inputPlayerName.value) {
+        self._rotatePlayerNamePlaceholder();
+      }
+    }, 2400);
     this.lbPollInterval = setInterval(function () {
       if (!self.friendsModal.classList.contains('hidden')) {
         self._refreshLeaderboard(self.inputSeedCode.value);
@@ -459,10 +467,20 @@
     }, 4000);
   };
 
+  App.prototype._rotatePlayerNamePlaceholder = function () {
+    if (BlockBlast.i18n && typeof BlockBlast.i18n.getPlayerNamePlaceholder === 'function') {
+      this.inputPlayerName.setAttribute('placeholder', BlockBlast.i18n.getPlayerNamePlaceholder());
+    }
+  };
+
   App.prototype._stopLeaderboardPolling = function () {
     if (this.lbPollInterval) {
       clearInterval(this.lbPollInterval);
       this.lbPollInterval = null;
+    }
+    if (this.namePhInterval) {
+      clearInterval(this.namePhInterval);
+      this.namePhInterval = null;
     }
   };
 
@@ -520,33 +538,52 @@
     const self = this;
     const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed || this.inputSeedCode.value);
     if (!norm) {
-      this.lastFetchedRoom = { leader: '', resetEpoch: 1, entries: [] };
+      this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], fetchedFromRemote: false };
       this._renderLeaderboardList([], 'local');
       this._syncLeaderBar('', this.lastFetchedRoom);
       return;
     }
     this.leaderboard.fetchBoard(norm).then(function (res) {
+      // Ignore stale responses if the user already typed a different seed code!
+      const currentInputNorm = BlockBlast.AntiCheat.normalizeSeedCode(self.inputSeedCode.value);
+      const isCloudOrWifi = res.source === 'cloud' || res.source === 'wifi';
       const room = {
+        seed: norm,
         leader: res.leader || '',
         resetEpoch: res.resetEpoch || 1,
         entries: res.entries || [],
+        fetchedFromRemote: isCloudOrWifi,
       };
-      self.lastFetchedRoom = room;
-      self._renderLeaderboardList(room.entries, res.source || 'local');
-      self._syncLeaderBar(norm, room);
+      if (!currentInputNorm || currentInputNorm === norm) {
+        self.lastFetchedRoom = room;
+        self._renderLeaderboardList(room.entries, res.source || 'local');
+        self._syncLeaderBar(norm, room);
+      }
 
       const saved = self.engine.getSavedSeedSummary(norm, 0);
-      if (saved && (saved.resetEpoch || 1) < room.resetEpoch) {
-        self.engine.clearSavedState('seeded', norm);
-        self._setFriendsFeedback(self._t('fb_room_reset_remote'), false);
-        if (self.currentScreen === 'game' && self.engine.mode === 'seeded' && self.engine.seedCode === norm) {
-          self.engine.startSeededRun(norm, room.resetEpoch);
-          self.displayedScore = 0;
-          self._syncHUD(true);
-          self._requestRender();
+      if (saved && isCloudOrWifi) {
+        if ((saved.resetEpoch || 1) < room.resetEpoch) {
+          if (saved.epochConfirmed) {
+            // Room leader genuinely reset this room AFTER the player synced to the prior epoch!
+            self.engine.clearSavedState('seeded', norm);
+            self._setFriendsFeedback(self._t('fb_room_reset_remote'), false);
+            if (self.currentScreen === 'game' && self.engine.mode === 'seeded' && self.engine.seedCode === norm) {
+              self.engine.startSeededRun(norm, room.resetEpoch, true);
+              self.displayedScore = 0;
+              self._syncHUD(true);
+              self._requestRender();
+            }
+          } else {
+            // Player started playing before initial cloud fetch finished — adopt room's current epoch without wiping!
+            self.engine.adoptSeededEpoch(norm, room.resetEpoch);
+          }
+        } else if (!saved.epochConfirmed) {
+          self.engine.adoptSeededEpoch(norm, room.resetEpoch);
         }
       }
-      self._syncStartSeededButton(norm, room.resetEpoch);
+      if (!currentInputNorm || currentInputNorm === norm) {
+        self._syncStartSeededButton(norm, room.resetEpoch);
+      }
     });
   };
 
@@ -700,6 +737,9 @@
     if (!submission) return Promise.resolve(null);
     this.lastSeededSubmission = submission;
     return this.leaderboard.submitRun(submission).then(function (res) {
+      if (res && res.ok && (res.source === 'cloud' || res.source === 'wifi') && res.resetEpoch) {
+        self.engine.adoptSeededEpoch(submission.seed, res.resetEpoch);
+      }
       return { res: res, submission: submission };
     });
   };
@@ -786,12 +826,12 @@
           return;
         }
         self.engine.clearSavedState('seeded', seed);
-        self.lastFetchedRoom = { leader: res.leader || name, resetEpoch: res.resetEpoch || 2, entries: [] };
+        self.lastFetchedRoom = { seed: seed, leader: res.leader || name, resetEpoch: res.resetEpoch || 2, entries: [], fetchedFromRemote: true };
         self._renderLeaderboardList([], res.source || 'local');
         self._syncLeaderBar(seed, self.lastFetchedRoom);
         self._syncStartSeededButton(seed, res.resetEpoch);
         if (self.currentScreen === 'game' && self.engine.mode === 'seeded' && self.engine.seedCode === seed) {
-          self.engine.startSeededRun(seed, res.resetEpoch);
+          self.engine.startSeededRun(seed, res.resetEpoch, true);
           self.displayedScore = 0;
           self._syncHUD(true);
           self._requestRender();
@@ -875,11 +915,14 @@
       }
       self.inputPlayerName.value = name;
       self.inputSeedCode.value = seed;
-      const epoch = (self.lastFetchedRoom && self.lastFetchedRoom.resetEpoch) || 1;
+      const matchesFetched = self.lastFetchedRoom && self.lastFetchedRoom.seed === seed;
+      const localRoom = self.leaderboard.getLocalRoom(seed);
+      const epoch = matchesFetched ? (self.lastFetchedRoom.resetEpoch || 1) : (localRoom.resetEpoch || 1);
+      const epochConfirmed = matchesFetched && !!self.lastFetchedRoom.fetchedFromRemote;
       self._disarmResetButton();
       self._stopLeaderboardPolling();
       self._closeModalInstant(self.friendsModal);
-      self._enterGameMode('seeded', seed, epoch);
+      self._enterGameMode('seeded', seed, epoch, epochConfirmed);
     });
 
     // Block iOS WKWebView pinch-to-zoom gestures globally
@@ -962,14 +1005,28 @@
       self.sound.playPickup(self.engine.combo);
       self._openJokerModal();
     });
+    if (this.btnJokerPeek) {
+      this.btnJokerPeek.addEventListener('click', function () {
+        const peeking = self.jokerModal.classList.toggle('peeking');
+        self.btnJokerPeek.classList.toggle('active', peeking);
+      });
+    }
     this.btnJokerClose.addEventListener('click', function () {
+      self.jokerModal.classList.remove('peeking');
+      if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
       self._closeModal(self.jokerModal);
     });
     this.btnJokerCancel.addEventListener('click', function () {
+      self.jokerModal.classList.remove('peeking');
+      if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
       self._closeModal(self.jokerModal);
     });
     this.jokerModal.addEventListener('click', function (e) {
-      if (e.target === self.jokerModal) self._closeModal(self.jokerModal);
+      if (e.target === self.jokerModal) {
+        self.jokerModal.classList.remove('peeking');
+        if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
+        self._closeModal(self.jokerModal);
+      }
     });
 
     // Return to Main Menu buttons
@@ -1635,7 +1692,7 @@
     this._resetDrag();
     this.particles.clear();
     this.engine.newGame();
-    this.displayedScore = 0;
+    this.displayedScore = this._getActiveDisplayScore();
     this.lastSeededSubmission = null;
     this._syncModeUI();
     this._syncHUD(true);
@@ -1845,6 +1902,8 @@
       this.jokerOptionsGrid.appendChild(tile);
     }
 
+    this.jokerModal.classList.remove('peeking');
+    if (this.btnJokerPeek) this.btnJokerPeek.classList.remove('active');
     this._openModal(this.jokerModal);
   };
 

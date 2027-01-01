@@ -71,6 +71,7 @@
     this.seededMaxCombo = 0;
     this.seededTotalLines = 0;
     this.seededResetEpoch = 1;
+    this.seededEpochConfirmed = false;
     this.seededCheckpoint = null; // Sealed snapshot at start of current level (survives Game Over!)
     this.seededRng = null;
     this.runTracker = null;
@@ -144,7 +145,7 @@
       if (!raw) return null;
       const data = JSON.parse(raw);
       if (!data || data.seedCode !== norm) return null;
-      if (currentResetEpoch && (data.resetEpoch || 1) < currentResetEpoch) return null;
+      if (currentResetEpoch && data.epochConfirmed && (data.resetEpoch || 1) < currentResetEpoch) return null;
       const expectedSeal = BlockBlast.AntiCheat.computeSaveSeal(data);
       if (!data.seal || data.seal !== expectedSeal) return null;
       if (data.gameOver && data.checkpoint) {
@@ -154,6 +155,7 @@
           moves: data.checkpoint.movesCount || 0,
           wasGameOver: true,
           resetEpoch: data.resetEpoch || 1,
+          epochConfirmed: !!data.epochConfirmed,
         };
       }
       return {
@@ -162,6 +164,7 @@
         moves: data.seededMovesCount || 0,
         wasGameOver: false,
         resetEpoch: data.resetEpoch || 1,
+        epochConfirmed: !!data.epochConfirmed,
       };
     } catch (e) {
       return null;
@@ -216,6 +219,7 @@
         seededMaxCombo: this.seededMaxCombo,
         seededTotalLines: this.seededTotalLines,
         resetEpoch: this.seededResetEpoch || 1,
+        epochConfirmed: !!this.seededEpochConfirmed,
         checkpoint: this.seededCheckpoint,
       };
 
@@ -231,7 +235,36 @@
     } catch (e) {}
   };
 
-  GameEngine.prototype.loadStateForMode = function (mode, expectedSeedCode, serverResetEpoch) {
+  /**
+   * Synchronizes the room's confirmed resetEpoch onto a saved/active run without wiping progress
+   * when a player started playing before the initial cloud fetch finished.
+   */
+  GameEngine.prototype.adoptSeededEpoch = function (seedCode, cloudEpoch) {
+    const norm = BlockBlast.AntiCheat.normalizeSeedCode(seedCode);
+    const epoch = Math.max(1, Number(cloudEpoch) || 1);
+    if (!norm) return;
+    if (this.mode === 'seeded' && this.seedCode === norm) {
+      this.seededResetEpoch = Math.max(this.seededResetEpoch || 1, epoch);
+      this.seededEpochConfirmed = true;
+      this.saveState();
+      return;
+    }
+    try {
+      const key = this._storageKeyForMode('seeded', norm);
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (!data || data.seedCode !== norm) return;
+      const expectedSeal = BlockBlast.AntiCheat.computeSaveSeal(data);
+      if (!data.seal || data.seal !== expectedSeal) return;
+      data.resetEpoch = Math.max(data.resetEpoch || 1, epoch);
+      data.epochConfirmed = true;
+      data.seal = BlockBlast.AntiCheat.computeSaveSeal(data);
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch (e) {}
+  };
+
+  GameEngine.prototype.loadStateForMode = function (mode, expectedSeedCode, serverResetEpoch, epochConfirmedFromServer) {
     this.mode = mode === 'adventure' ? 'adventure' : mode === 'seeded' ? 'seeded' : 'classic';
     this._saveLastMode();
 
@@ -245,17 +278,19 @@
 
       if (this.mode === 'seeded') {
         if (normExpected && data.seedCode !== normExpected) return false;
-        // If room leader reset this seed room (resetEpoch incremented), discard stale run!
-        if (serverResetEpoch && (data.resetEpoch || 1) < serverResetEpoch) {
-          this.clearSavedState('seeded', normExpected);
-          return false;
-        }
         const expectedSeal = BlockBlast.AntiCheat.computeSaveSeal(data);
         if (!data.seal || data.seal !== expectedSeal) {
           this.clearSavedState('seeded', normExpected);
           return false;
         }
-        this.seededResetEpoch = Math.max(data.resetEpoch || 1, serverResetEpoch || 1);
+        // Only wipe if the room was genuinely reset AFTER this save was synced to a confirmed epoch!
+        if (serverResetEpoch && epochConfirmedFromServer && data.epochConfirmed && (data.resetEpoch || 1) < serverResetEpoch) {
+          this.clearSavedState('seeded', normExpected);
+          return false;
+        }
+        const resolvedEpoch = Math.max(data.resetEpoch || 1, serverResetEpoch || 1);
+        this.seededResetEpoch = resolvedEpoch;
+        this.seededEpochConfirmed = !!(data.epochConfirmed || epochConfirmedFromServer);
 
         // If player had Game Over on a Seeded level, NEVER drop back to Level 1!
         // Restore cleanly from the saved checkpoint at the start of their reached level!
@@ -265,12 +300,13 @@
           return true;
         }
 
-        // If player had just finished a level, seamlessly advance to next level keeping score!
+        // If player had just finished a level, seamlessly advance to next level keeping score & jokers!
         if (data.levelComplete) {
           this.seedCode = data.seedCode;
           this.seededTotalScore = data.seededTotalScore || 0;
           this.seededMaxCombo = data.seededMaxCombo || 0;
           this.seededTotalLines = data.seededTotalLines || 0;
+          this.jokerCharges = Math.max(0, Math.min(3, data.jokerCharges || 0));
           this.runTracker = new BlockBlast.AntiCheat.RunTracker(this.seedCode);
           this.runTracker.restoreState(data.runTracker);
           this._loadSeededLevel((data.adventureLevel || 1) + 1);
@@ -315,7 +351,8 @@
         this.seededTotalScore = data.seededTotalScore || 0;
         this.seededMaxCombo = data.seededMaxCombo || 0;
         this.seededTotalLines = data.seededTotalLines || 0;
-        this.seededResetEpoch = data.resetEpoch || 1;
+        this.seededResetEpoch = Math.max(data.resetEpoch || 1, serverResetEpoch || 1);
+        this.seededEpochConfirmed = !!(data.epochConfirmed || epochConfirmedFromServer);
         this.seededCheckpoint = data.checkpoint || this._captureSeededCheckpoint();
         this.runTracker = new BlockBlast.AntiCheat.RunTracker(this.seedCode);
         this.runTracker.restoreState(data.runTracker);
@@ -328,7 +365,24 @@
       if (this.isTrayEmpty()) {
         this.dealTray();
       }
-      this.gameOver = !this.hasAnyValidMove();
+
+      const hasMoves = this.hasAnyValidMove();
+      if (!hasMoves && this.jokerCharges > 0) {
+        // Keep Joker Rescue active across reloads instead of failing restore!
+        this.gameOver = false;
+        if (this.mode === 'seeded') this.saveState();
+        return true;
+      }
+      if (!hasMoves && this.mode === 'seeded') {
+        // Never wipe a Seeded run back to Level 1 if stuck on reload — restore current level checkpoint!
+        this._restoreSeededFromCheckpoint(this.seededCheckpoint);
+        return true;
+      }
+
+      this.gameOver = !hasMoves;
+      if (this.mode === 'seeded' && !this.gameOver) {
+        this.saveState();
+      }
       return !this.gameOver;
     } catch (e) {
       return false;
@@ -403,7 +457,7 @@
    * Starts a fresh deterministic Seeded Friends Run at Level 1.
    * Only called on a brand-new seed OR when the Room Leader explicitly resets the room!
    */
-  GameEngine.prototype.startSeededRun = function (seedCode, resetEpoch) {
+  GameEngine.prototype.startSeededRun = function (seedCode, resetEpoch, epochConfirmed) {
     this.mode = 'seeded';
     this._saveLastMode();
 
@@ -415,6 +469,7 @@
     this.jokerCharges = 0;
     this.jokerOffer = null;
     this.seededResetEpoch = Math.max(1, resetEpoch || 1);
+    this.seededEpochConfirmed = !!epochConfirmed;
     this.runTracker = new BlockBlast.AntiCheat.RunTracker(norm);
 
     this._loadSeededLevel(1);
@@ -681,7 +736,11 @@
 
       let candidatePool = mustFit && fittable.length > 0 ? fittable : basePool;
 
+      const hasSmallCorner = chosenShapes.some(function (chosen) {
+        return chosen.id.indexOf('c2_') === 0;
+      });
       const uniquePool = candidatePool.filter(function (s) {
+        if (hasSmallCorner && s.id.indexOf('c2_') === 0) return false;
         return chosenShapes.every(function (chosen) {
           return chosen.id !== s.id;
         });

@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Cubix Dual" />
-  <meta name="theme-color" content="#0d1938" />
+  <meta name="theme-color" content="#0d111b" />
   <title>Cubix Dual</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-180.png" />
@@ -27,37 +27,79 @@
       </div>
 
       <div class="home-hero">
-        <canvas id="home-logo-canvas" class="home-logo-canvas" width="96" height="96" aria-hidden="true"></canvas>
+        <div class="hero-emblem-wrap" aria-hidden="true">
+          <div class="hero-emblem-aura"></div>
+          <canvas id="home-logo-canvas" class="home-logo-canvas" width="96" height="96"></canvas>
+        </div>
         <h1 class="home-title">CUBIX <span>DUAL</span></h1>
         <p class="home-tagline" data-i18n="tagline">8×8 Strateji &amp; Kombo Bulmacası</p>
       </div>
 
       <div class="home-modes">
         <button id="btn-play-classic" class="mode-card mode-card-classic" type="button">
-          <div class="mode-card-top">
-            <span class="mode-card-title" data-i18n="mode_classic">Klasik</span>
-            <span class="mode-card-badge">
-              <span class="badge-crown" aria-hidden="true">👑</span>
-              <span id="home-classic-best">0</span>
-            </span>
+          <div class="mode-card-inner">
+            <div class="mode-card-icon icon-classic" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" fill-opacity="0.95"/>
+                <rect x="15" y="3" width="10" height="10" rx="3" fill="currentColor" fill-opacity="0.48"/>
+                <rect x="3" y="15" width="10" height="10" rx="3" fill="currentColor" fill-opacity="0.48"/>
+                <rect x="15" y="15" width="10" height="10" rx="3" fill="#FDE047"/>
+              </svg>
+            </div>
+            <div class="mode-card-body">
+              <div class="mode-card-top">
+                <span class="mode-card-title" data-i18n="mode_classic">Klasik</span>
+                <span class="mode-card-badge">
+                  <span class="badge-crown" aria-hidden="true">👑</span>
+                  <span id="home-classic-best">0</span>
+                </span>
+              </div>
+              <p class="mode-card-desc" data-i18n="mode_classic_desc">Boş 8×8 tahtada kendi rekorunu kır.</p>
+            </div>
+            <span class="mode-card-chevron" aria-hidden="true">›</span>
           </div>
-          <p class="mode-card-desc" data-i18n="mode_classic_desc">Boş 8×8 tahtada kendi rekorunu kır.</p>
         </button>
 
         <button id="btn-play-adventure" class="mode-card mode-card-adventure" type="button">
-          <div class="mode-card-top">
-            <span class="mode-card-title" data-i18n="mode_adventure">Macera</span>
-            <span id="home-adventure-level" class="mode-card-badge badge-adv">★ BÖLÜM 1</span>
+          <div class="mode-card-inner">
+            <div class="mode-card-icon icon-adventure" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none">
+                <path d="M14 2.5L23.5 11.5L14 25.5L4.5 11.5L14 2.5Z" fill="currentColor" fill-opacity="0.92"/>
+                <path d="M14 2.5L23.5 11.5H14V2.5Z" fill="#FFFFFF" fill-opacity="0.35"/>
+                <path d="M14 11.5L23.5 11.5L14 25.5V11.5Z" fill="#000000" fill-opacity="0.18"/>
+              </svg>
+            </div>
+            <div class="mode-card-body">
+              <div class="mode-card-top">
+                <span class="mode-card-title" data-i18n="mode_adventure">Macera</span>
+                <span id="home-adventure-level" class="mode-card-badge badge-adv">★ BÖLÜM 1</span>
+              </div>
+              <p class="mode-card-desc" data-i18n="mode_adventure_desc">Dolu bölümlerde kristalleri topla ve zorluğu aş.</p>
+            </div>
+            <span class="mode-card-chevron" aria-hidden="true">›</span>
           </div>
-          <p class="mode-card-desc" data-i18n="mode_adventure_desc">Dolu bölümlerde kristalleri topla ve zorluğu aş.</p>
         </button>
 
         <button id="btn-play-friends" class="mode-card mode-card-friends" type="button">
-          <div class="mode-card-top">
-            <span class="mode-card-title" data-i18n="mode_friends">Arkadaşlar</span>
-            <span id="home-friends-seed" class="mode-card-badge badge-friends">⚡ KODLA YARIŞ</span>
+          <div class="mode-card-inner">
+            <div class="mode-card-icon icon-friends" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none">
+                <path d="M5 20L7.5 9L14 14L20.5 9L23 20H5Z" fill="#FDE047"/>
+                <circle cx="7.5" cy="7.5" r="2" fill="currentColor"/>
+                <circle cx="14" cy="5.5" r="2.2" fill="#FFFFFF"/>
+                <circle cx="20.5" cy="7.5" r="2" fill="currentColor"/>
+                <rect x="6" y="21.5" width="16" height="2.6" rx="1.3" fill="currentColor" fill-opacity="0.9"/>
+              </svg>
+            </div>
+            <div class="mode-card-body">
+              <div class="mode-card-top">
+                <span class="mode-card-title" data-i18n="mode_friends">Arkadaşlar</span>
+                <span id="home-friends-seed" class="mode-card-badge badge-friends">⚡ KODLA YARIŞ</span>
+              </div>
+              <p class="mode-card-desc" data-i18n="mode_friends_desc">Aynı seed koduyla aynı bölümleri geç, liderlik tablosunda yarış.</p>
+            </div>
+            <span class="mode-card-chevron" aria-hidden="true">›</span>
           </div>
-          <p class="mode-card-desc" data-i18n="mode_friends_desc">Aynı seed koduyla aynı bölümleri geç, liderlik tablosunda yarış.</p>
         </button>
       </div>
 
@@ -198,7 +240,7 @@
       <div class="friends-form">
         <div class="field-group">
           <label class="field-label" for="input-player-name" data-i18n="player_name_label">OYUNCU ADIN</label>
-          <input id="input-player-name" class="text-input" type="text" maxlength="18" placeholder="Örn: Ahmet" data-i18n-ph="player_name_ph" autocomplete="off" />
+          <input id="input-player-name" class="text-input" type="text" maxlength="18" placeholder="Örn: Ada" data-i18n-ph="player_name_ph" autocomplete="off" />
         </div>
 
         <div class="field-group">
@@ -300,15 +342,19 @@
     </div>
   </div>
 
-  <!-- ================= COMBO x4 JOKER SWAP MODAL ================= -->
-  <div id="modal-joker" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joker-title">
+  <!-- ================= COMBO x4 JOKER SWAP FLOATING SHEET (BOARD VISIBLE ABOVE!) ================= -->
+  <div id="modal-joker" class="modal-backdrop modal-joker-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joker-title">
     <div class="modal-card modal-joker-card">
-      <div class="friends-head">
+      <div class="joker-sheet-handle" aria-hidden="true"></div>
+      <div class="friends-head joker-head">
         <div>
           <h2 id="joker-title" class="modal-title friends-title" data-i18n="joker_modal_title">🃏 Parça Değiştir</h2>
           <p class="modal-subtitle friends-sub" data-i18n="joker_modal_sub">Önce değişecek bloğu, sonra yeni bloğu seç</p>
         </div>
-        <button id="btn-joker-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
+        <div class="joker-head-actions">
+          <button id="btn-joker-peek" class="close-x-btn joker-peek-btn" type="button" aria-label="Tahtayı gör" title="Tahtayı şeffaf gör">👁</button>
+          <button id="btn-joker-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
+        </div>
       </div>
 
       <div class="joker-step">
@@ -323,7 +369,7 @@
         <div id="joker-options-grid" class="joker-choice-grid"></div>
       </div>
 
-      <button id="btn-joker-cancel" class="btn-secondary" type="button" data-i18n="joker_cancel">Vazgeç (Joker Harcanmaz)</button>
+      <button id="btn-joker-cancel" class="btn-secondary joker-cancel-btn" type="button" data-i18n="joker_cancel">Vazgeç (Joker Harcanmaz)</button>
     </div>
   </div>
 

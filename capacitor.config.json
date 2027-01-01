@@ -4,7 +4,7 @@
   "webDir": "www",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#101e45",
+    "backgroundColor": "#0d111b",
     "preferredContentMode": "mobile",
     "allowsLinkPreview": false,
     "scrollEnabled": false
@@ -13,12 +13,12 @@
     "SplashScreen": {
       "launchShowDuration": 350,
       "launchAutoHide": false,
-      "backgroundColor": "#101e45",
+      "backgroundColor": "#0d111b",
       "showSpinner": false
     },
     "StatusBar": {
       "style": "DARK",
-      "backgroundColor": "#101e45"
+      "backgroundColor": "#0d111b"
     }
   }
 }

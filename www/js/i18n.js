@@ -77,14 +77,14 @@
       friends_title: 'Arkadaşlarla Yarış',
       friends_sub: 'Aynı seed kodu = Birebir aynı bölümler ve bloklar',
       player_name_label: 'OYUNCU ADIN',
-      player_name_ph: 'Örn: Ahmet',
+      player_name_ph: 'Örn: {name}',
       seed_code_label: 'ODA / SEED KODU',
       btn_new_seed: 'Yeni',
       btn_share_seed: 'Paylaş',
       btn_play_seed: 'Bu Kodla Oyna',
       btn_resume_seed: 'Devam Et (Bölüm {lvl} • {score} puan)',
       lb_title: 'LİDERLİK TABLOSU',
-      lb_status_cloud: '● Canlı Firebase',
+      lb_status_cloud: '● Canlı',
       lb_status_wifi: '● Canlı Wi-Fi',
       lb_status_local: '○ Yerel',
       lb_empty: 'Bu kodda henüz skor yok. İlk oynayan sen ol!',
@@ -138,7 +138,7 @@
       go_copy_score: 'Skor Kodunu Kopyala (Paylaş)',
       go_view_lb: 'Liderlik Tablosunu Gör',
       go_home: 'Ana Menüye Dön',
-      sync_cloud_ok: '✓ Skorun doğrulandı ve Canlı Firebase tablosuna eklendi!',
+      sync_cloud_ok: '✓ Skorun doğrulandı ve Canlı tabloya eklendi!',
       sync_wifi_ok: '✓ Skorun doğrulandı ve Canlı Wi-Fi tablosuna eklendi!',
       sync_local_ok: '✓ Skorun doğrulandı ve cihaz tablosuna kaydedildi.',
       sync_err: 'Anti-Cheat: {reason}',
@@ -257,14 +257,14 @@
       friends_title: 'Race With Friends',
       friends_sub: 'Same seed code = Identical stages & pieces',
       player_name_label: 'YOUR NAME',
-      player_name_ph: 'e.g. Alex',
+      player_name_ph: 'e.g. {name}',
       seed_code_label: 'ROOM / SEED CODE',
       btn_new_seed: 'New',
       btn_share_seed: 'Share',
       btn_play_seed: 'Play This Seed',
       btn_resume_seed: 'Resume (Level {lvl} • {score} pts)',
       lb_title: 'LEADERBOARD',
-      lb_status_cloud: '● Live Firebase',
+      lb_status_cloud: '● Live',
       lb_status_wifi: '● Live Wi-Fi',
       lb_status_local: '○ Local',
       lb_empty: 'No scores for this seed yet. Be the first!',
@@ -318,7 +318,7 @@
       go_copy_score: 'Copy Score Code (Share)',
       go_view_lb: 'View Leaderboard',
       go_home: 'Back to Menu',
-      sync_cloud_ok: '✓ Verified & synced to Live Firebase leaderboard!',
+      sync_cloud_ok: '✓ Verified & synced to Live leaderboard!',
       sync_wifi_ok: '✓ Verified & synced to Live Wi-Fi leaderboard!',
       sync_local_ok: '✓ Verified & saved to device leaderboard.',
       sync_err: 'Anti-Cheat: {reason}',
@@ -417,6 +417,42 @@
     return Number(n || 0).toLocaleString(locale);
   }
 
+  // 150 unique, family-friendly rotating sample player names
+  const SAMPLE_PLAYER_NAMES = [
+    'Ada', 'Akın', 'Alara', 'Alper', 'Alptekin', 'Alya', 'Anıl', 'Aras', 'Arda', 'Arif',
+    'Arman', 'Asel', 'Aslı', 'Asya', 'Ata', 'Atakan', 'Atlas', 'Aybüke', 'Ayda', 'Aylin',
+    'Azra', 'Bahar', 'Baran', 'Barış', 'Batu', 'Batuhan', 'Begüm', 'Beren', 'Berk', 'Berkay',
+    'Berke', 'Berrak', 'Beste', 'Betül', 'Beyza', 'Bilge', 'Bora', 'Burak', 'Burcu', 'Buse',
+    'Can', 'Caner', 'Cansu', 'Cem', 'Cemre', 'Ceren', 'Ceyda', 'Ceylin', 'Cihan', 'Çağan',
+    'Çağla', 'Çağlar', 'Damla', 'Defne', 'Demir', 'Deniz', 'Derin', 'Derya', 'Dila', 'Dilara',
+    'Doğa', 'Doğan', 'Doruk', 'Duru', 'Ebru', 'Ece', 'Ecrin', 'Eda', 'Efe', 'Ege',
+    'Egemen', 'Ekin', 'Ela', 'Elif', 'Elvin', 'Emir', 'Emirhan', 'Emre', 'Enes', 'Engin',
+    'Eray', 'Eren', 'Erhan', 'Erkan', 'Esila', 'Esma', 'Esra', 'Eylül', 'Ezgi', 'Faruk',
+    'Furkan', 'Gamze', 'Gizem', 'Gökçe', 'Gökhan', 'Göktuğ', 'Görkem', 'Gül', 'Güney', 'Hakan',
+    'Hande', 'Harun', 'Hazal', 'Helin', 'Hira', 'Ilgın', 'Irmak', 'Işık', 'İdil', 'İlker',
+    'İpek', 'İrem', 'Kaan', 'Kadir', 'Kayra', 'Kerem', 'Kıvanç', 'Koray', 'Kuzey', 'Lara',
+    'Lina', 'Melih', 'Melis', 'Melisa', 'Mert', 'Mete', 'Mina', 'Mira', 'Miraç', 'Miray',
+    'Murat', 'Nehir', 'Nisa', 'Nil', 'Oğuz', 'Okan', 'Onur', 'Orkun', 'Ozan', 'Ömer',
+    'Öykü', 'Pelin', 'Poyraz', 'Rüzgar', 'Sarp', 'Selin', 'Sena', 'Sinan', 'Tuna', 'Zeynep',
+  ];
+
+  let lastSampleName = '';
+
+  function pickRandomSampleName(excludeName) {
+    const avoid = excludeName || lastSampleName;
+    let picked = SAMPLE_PLAYER_NAMES[Math.floor(Math.random() * SAMPLE_PLAYER_NAMES.length)];
+    if (SAMPLE_PLAYER_NAMES.length > 1 && picked === avoid) {
+      const idx = (SAMPLE_PLAYER_NAMES.indexOf(picked) + 1 + Math.floor(Math.random() * (SAMPLE_PLAYER_NAMES.length - 1))) % SAMPLE_PLAYER_NAMES.length;
+      picked = SAMPLE_PLAYER_NAMES[idx];
+    }
+    lastSampleName = picked;
+    return picked;
+  }
+
+  function getPlayerNamePlaceholder() {
+    return t('player_name_ph', { name: pickRandomSampleName() });
+  }
+
   function applyDomTranslations() {
     if (typeof document === 'undefined') return;
     const nodes = document.querySelectorAll('[data-i18n]');
@@ -427,7 +463,9 @@
     const phNodes = document.querySelectorAll('[data-i18n-ph]');
     for (let j = 0; j < phNodes.length; j++) {
       const key = phNodes[j].getAttribute('data-i18n-ph');
-      if (key) phNodes[j].setAttribute('placeholder', t(key));
+      if (!key) continue;
+      const text = key === 'player_name_ph' ? getPlayerNamePlaceholder() : t(key);
+      phNodes[j].setAttribute('placeholder', text);
     }
   }
 
@@ -437,6 +475,9 @@
     setLang: setLang,
     formatNumber: formatNumber,
     applyDomTranslations: applyDomTranslations,
+    pickRandomSampleName: pickRandomSampleName,
+    getPlayerNamePlaceholder: getPlayerNamePlaceholder,
+    SAMPLE_PLAYER_NAMES: SAMPLE_PLAYER_NAMES,
     DICT: DICT,
   };
 })(window);
