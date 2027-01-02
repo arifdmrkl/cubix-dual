@@ -18,8 +18,13 @@
 
   <!-- ================= MAIN MENU SCREEN ================= -->
   <section id="screen-home" class="screen-home" aria-label="Ana Menü">
+    <canvas id="home-header-canvas" class="home-header-canvas" aria-hidden="true"></canvas>
     <div class="home-inner">
       <div class="home-lang-row">
+        <button id="btn-home-global-lb" class="home-lb-btn" type="button" aria-label="Global Liderlik Tablosu">
+          <span aria-hidden="true">🏆</span>
+          <span data-i18n="global_lb_btn">Sıralama</span>
+        </button>
         <div class="lang-toggle" role="group" aria-label="Dil / Language">
           <button id="btn-home-lang-tr" class="lang-btn active" type="button">TR</button>
           <button id="btn-home-lang-en" class="lang-btn" type="button">EN</button>
@@ -110,6 +115,14 @@
           <span id="home-style-desc" class="style-section-desc">Parlak 3D cam &amp; jelibon</span>
         </div>
         <div id="home-style-grid" class="style-grid" role="radiogroup" aria-label="Blok stili seç"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Ad Banner Slot (Main Menu) -->
+    <div id="ad-banner-home" class="ad-banner-slot" role="region" aria-label="Reklam Alanı">
+      <div class="ad-banner-inner">
+        <span class="ad-pill-tag" data-i18n="ad_badge">REKLAM</span>
+        <span class="ad-banner-text" data-i18n="ad_banner_label">Banner Reklam Alanı • 320×50</span>
       </div>
     </div>
   </section>
@@ -216,17 +229,25 @@
       <canvas id="game-canvas" aria-label="Cubix Dual 8x8 oyun tahtası"></canvas>
     </main>
 
-    <!-- Combo x4 Joker Action Bar -->
+    <!-- Rewarded Ad Joker Action Bar -->
     <div id="joker-bar" class="joker-bar">
-      <button id="btn-joker" class="joker-btn locked" type="button" disabled aria-label="Kombo x4 Jokeri">
-        <span class="joker-icon" aria-hidden="true">🃏</span>
-        <span id="joker-btn-label" class="joker-label">JOKER (Kombo x4)</span>
+      <button id="btn-joker" class="joker-btn ad-offer" type="button" aria-label="Reklam izleyerek Joker kazan">
+        <span id="joker-icon" class="joker-icon" aria-hidden="true">🎬</span>
+        <span id="joker-btn-label" class="joker-label">REKLAM İZLE • +1 JOKER</span>
         <span id="joker-count-badge" class="joker-badge hidden">×1</span>
       </button>
     </div>
+
+    <!-- Bottom Ad Banner Slot (Gameplay) -->
+    <div id="ad-banner-game" class="ad-banner-slot ad-banner-game" role="region" aria-label="Reklam Alanı">
+      <div class="ad-banner-inner">
+        <span class="ad-pill-tag" data-i18n="ad_badge">REKLAM</span>
+        <span class="ad-banner-text" data-i18n="ad_banner_label">Banner Reklam Alanı • 320×50</span>
+      </div>
+    </div>
   </div>
 
-  <!-- ================= FRIENDS / SEED LOBBY & LEADERBOARD MODAL ================= -->
+  <!-- ================= FRIENDS / SEED LOBBY, ROOMS & LEADERBOARD MODAL ================= -->
   <div id="modal-friends" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="friends-title">
     <div class="modal-card modal-friends-card">
       <div class="friends-head">
@@ -237,50 +258,119 @@
         <button id="btn-friends-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
       </div>
 
-      <div class="friends-form">
-        <div class="field-group">
-          <label class="field-label" for="input-player-name" data-i18n="player_name_label">OYUNCU ADIN</label>
-          <input id="input-player-name" class="text-input" type="text" maxlength="18" placeholder="Örn: Ada" data-i18n-ph="player_name_ph" autocomplete="off" />
-        </div>
-
-        <div class="field-group">
-          <label class="field-label" for="input-seed-code" data-i18n="seed_code_label">ODA / SEED KODU</label>
-          <div class="seed-row">
-            <input id="input-seed-code" class="text-input seed-input" type="text" maxlength="140" placeholder="ABCD-1234" autocomplete="off" />
-            <button id="btn-gen-seed" class="small-action-btn" type="button" data-i18n="btn_new_seed">Yeni</button>
-            <button id="btn-copy-seed" class="small-action-btn" type="button" data-i18n="btn_share_seed">Paylaş</button>
-          </div>
-        </div>
-
-        <button id="btn-start-seeded" class="btn-primary" type="button">Bu Kodla Oyna</button>
+      <!-- Active Room vs My Rooms Tabs -->
+      <div class="modal-tabs" role="tablist">
+        <button id="tab-friends-active" class="modal-tab active" type="button" role="tab" aria-selected="true" data-i18n="tab_active_room">Oda &amp; Sıralama</button>
+        <button id="tab-friends-rooms" class="modal-tab" type="button" role="tab" aria-selected="false">
+          <span data-i18n="tab_my_rooms">Odalarım</span>
+          <span id="rooms-count-badge" class="tab-count-badge">0</span>
+        </button>
       </div>
 
-      <!-- Live Leaderboard Section -->
+      <!-- TAB 1: Active Room & Live Leaderboard -->
+      <div id="panel-friends-active">
+        <div class="friends-form">
+          <div class="field-group">
+            <label class="field-label" for="input-player-name" data-i18n="player_name_label">OYUNCU ADIN</label>
+            <input id="input-player-name" class="text-input" type="text" maxlength="18" placeholder="Örn: Ada" data-i18n-ph="player_name_ph" autocomplete="off" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-seed-code" data-i18n="seed_code_label">ODA / SEED KODU</label>
+            <div class="seed-row">
+              <input id="input-seed-code" class="text-input seed-input" type="text" maxlength="140" placeholder="ABCD-1234" autocomplete="off" />
+              <button id="btn-gen-seed" class="small-action-btn" type="button" data-i18n="btn_new_seed">Yeni</button>
+              <button id="btn-copy-seed" class="small-action-btn" type="button" data-i18n="btn_share_seed">Paylaş</button>
+            </div>
+          </div>
+
+          <button id="btn-start-seeded" class="btn-primary" type="button">Bu Kodla Oyna</button>
+        </div>
+
+        <!-- Live Leaderboard Section -->
+        <div class="lb-section">
+          <div class="lb-head">
+            <span class="lb-title" data-i18n="lb_title">LİDERLİK TABLOSU</span>
+            <div class="lb-head-right">
+              <span id="lb-status-pill" class="lb-status-pill">○ Yerel</span>
+              <button id="btn-lb-refresh" class="mini-refresh-btn" type="button" title="Yenile">↻</button>
+            </div>
+          </div>
+
+          <div id="lb-list" class="lb-list">
+            <div class="lb-empty" data-i18n="lb_empty">Bu kodda henüz skor yok. İlk oynayan sen ol!</div>
+          </div>
+
+          <!-- Room Leader bar (only Leader can reset the seed room) -->
+          <div class="leader-bar">
+            <span id="lb-leader-label" class="leader-label">👑 Oda Lideri: -</span>
+            <button id="btn-reset-room" class="leader-reset-btn hidden" type="button" data-i18n="lb_reset_btn">Odayı Sıfırla</button>
+          </div>
+
+          <!-- Import signed share code -->
+          <div class="import-row">
+            <input id="input-share-code" class="text-input import-input" type="text" placeholder="Arkadaşının BB1-... skor kodunu yapıştır" data-i18n-ph="import_ph" autocomplete="off" />
+            <button id="btn-import-code" class="small-action-btn" type="button" data-i18n="btn_import">Ekle</button>
+          </div>
+          <div id="friends-feedback" class="friends-feedback hidden"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Multi-Room List (Odalarım) -->
+      <div id="panel-friends-rooms" class="hidden">
+        <p class="rooms-hint" data-i18n="rooms_hint">Birden fazla odaya katılabilir, istediğin zaman kaldığın bölümden geçiş yapabilirsin.</p>
+        <div id="rooms-list" class="rooms-list"></div>
+        <button id="btn-rooms-create" class="btn-primary rooms-create-btn" type="button" data-i18n="rooms_create_new">+ Yeni Oda Oluştur</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= GLOBAL CLASSIC & ADVENTURE LEADERBOARD MODAL ================= -->
+  <div id="modal-global-lb" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="global-lb-title">
+    <div class="modal-card modal-friends-card modal-global-card">
+      <div class="friends-head">
+        <div>
+          <h2 id="global-lb-title" class="modal-title friends-title" data-i18n="global_lb_title">🏆 Global Sıralama</h2>
+          <p class="modal-subtitle friends-sub" data-i18n="global_lb_sub">Klasik ve Macera modunda en iyi oyuncular</p>
+        </div>
+        <button id="btn-global-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button id="tab-global-classic" class="modal-tab active" type="button" role="tab" aria-selected="true" data-i18n="mode_classic">Klasik</button>
+        <button id="tab-global-adventure" class="modal-tab" type="button" role="tab" aria-selected="false" data-i18n="mode_adventure">Macera</button>
+      </div>
+
+      <div class="global-name-row">
+        <input id="input-global-name" class="text-input global-name-input" type="text" maxlength="18" placeholder="Örn: Ada" data-i18n-ph="player_name_ph" autocomplete="off" />
+        <button id="btn-global-sync" class="small-action-btn" type="button" data-i18n="global_sync_btn">Skorumu Gönder</button>
+      </div>
+
       <div class="lb-section">
         <div class="lb-head">
-          <span class="lb-title" data-i18n="lb_title">LİDERLİK TABLOSU</span>
+          <span id="global-list-label" class="lb-title" data-i18n="global_classic_heading">KLASİK SIRALAMA</span>
           <div class="lb-head-right">
-            <span id="lb-status-pill" class="lb-status-pill">○ Yerel</span>
-            <button id="btn-lb-refresh" class="mini-refresh-btn" type="button" title="Yenile">↻</button>
+            <span id="global-status-pill" class="lb-status-pill">○ Yerel</span>
+            <button id="btn-global-refresh" class="mini-refresh-btn" type="button" title="Yenile">↻</button>
           </div>
         </div>
-
-        <div id="lb-list" class="lb-list">
-          <div class="lb-empty" data-i18n="lb_empty">Bu kodda henüz skor yok. İlk oynayan sen ol!</div>
+        <div id="global-lb-list" class="lb-list global-lb-list">
+          <div class="lb-empty" data-i18n="global_empty">Henüz kayıtlı global skor yok. İlk sen ol!</div>
         </div>
+        <div id="global-feedback" class="friends-feedback hidden"></div>
+      </div>
+    </div>
+  </div>
 
-        <!-- Room Leader bar (only Leader can reset the seed room) -->
-        <div class="leader-bar">
-          <span id="lb-leader-label" class="leader-label">👑 Oda Lideri: -</span>
-          <button id="btn-reset-room" class="leader-reset-btn hidden" type="button" data-i18n="lb_reset_btn">Odayı Sıfırla</button>
-        </div>
-
-        <!-- Import signed share code -->
-        <div class="import-row">
-          <input id="input-share-code" class="text-input import-input" type="text" placeholder="Arkadaşının BB1-... skor kodunu yapıştır" data-i18n-ph="import_ph" autocomplete="off" />
-          <button id="btn-import-code" class="small-action-btn" type="button" data-i18n="btn_import">Ekle</button>
-        </div>
-        <div id="friends-feedback" class="friends-feedback hidden"></div>
+  <!-- ================= WARNING CONFIRMATION POP-UP MODAL ================= -->
+  <div id="modal-confirm" class="modal-backdrop modal-confirm-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <div class="modal-card modal-confirm-card">
+      <div id="confirm-icon" class="confirm-icon" aria-hidden="true">⚠️</div>
+      <h2 id="confirm-title" class="modal-title confirm-title">Emin misin?</h2>
+      <p id="confirm-message" class="modal-subtitle confirm-message"></p>
+      <div class="confirm-actions">
+        <button id="btn-confirm-cancel" class="btn-secondary confirm-cancel-btn" type="button" data-i18n="confirm_cancel">Vazgeç</button>
+        <button id="btn-confirm-ok" class="btn-danger confirm-ok-btn" type="button" data-i18n="confirm_ok">Onayla</button>
       </div>
     </div>
   </div>
@@ -342,17 +432,19 @@
     </div>
   </div>
 
-  <!-- ================= COMBO x4 JOKER SWAP FLOATING SHEET (BOARD VISIBLE ABOVE!) ================= -->
+  <!-- ================= COMBO x4 JOKER SWAP SLIDE-DOWN SHEET (BOARD VISIBLE ABOVE!) ================= -->
   <div id="modal-joker" class="modal-backdrop modal-joker-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joker-title">
-    <div class="modal-card modal-joker-card">
-      <div class="joker-sheet-handle" aria-hidden="true"></div>
+    <div id="joker-sheet-card" class="modal-card modal-joker-card">
+      <div id="joker-sheet-handle" class="joker-sheet-handle-zone" role="button" tabindex="0" aria-label="Aşağı veya yukarı kaydır">
+        <div class="joker-sheet-handle" aria-hidden="true"></div>
+      </div>
       <div class="friends-head joker-head">
         <div>
           <h2 id="joker-title" class="modal-title friends-title" data-i18n="joker_modal_title">🃏 Parça Değiştir</h2>
           <p class="modal-subtitle friends-sub" data-i18n="joker_modal_sub">Önce değişecek bloğu, sonra yeni bloğu seç</p>
         </div>
         <div class="joker-head-actions">
-          <button id="btn-joker-peek" class="close-x-btn joker-peek-btn" type="button" aria-label="Tahtayı gör" title="Tahtayı şeffaf gör">👁</button>
+          <button id="btn-joker-peek" class="close-x-btn joker-peek-btn" type="button" aria-label="Tahtayı görmek için aşağı indir" title="Aşağı indir / Yukarı kaldır">⌄</button>
           <button id="btn-joker-close" class="close-x-btn" type="button" aria-label="Kapat">✕</button>
         </div>
       </div>
@@ -431,6 +523,7 @@
   <script src="./js/engine.js"></script>
   <script src="./js/firebase-provider.js"></script>
   <script src="./js/leaderboard.js"></script>
+  <script src="./js/ads.js"></script>
   <script src="./js/audio.js"></script>
   <script src="./js/particles.js"></script>
   <script src="./js/renderer.js"></script>

@@ -8,6 +8,7 @@
     "cap:add:ios": "npx cap add ios"
   },
   "dependencies": {
+    "@capacitor-community/admob": "^6.0.0",
     "@capacitor/core": "^6.2.0",
     "@capacitor/haptics": "^6.0.2",
     "@capacitor/share": "^6.0.2",

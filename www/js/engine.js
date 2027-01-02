@@ -12,6 +12,7 @@
   const STORAGE_KEY_BEST = 'block_blast_ios_best_v1';
   const STORAGE_KEY_ADV_MAX = 'block_blast_adv_max_lvl_v2';
   const STORAGE_KEY_MODE = 'block_blast_mode_v2';
+  const STORAGE_KEY_GLOBAL_SNAPSHOT = 'cubix_dual_global_snapshot_v1';
 
   let nextPieceUid = 1;
 
@@ -223,12 +224,14 @@
         checkpoint: this.seededCheckpoint,
       };
 
-      if (this.mode === 'seeded' && this.runTracker) {
+      if (this.runTracker) {
         const tr = this.runTracker.exportState();
         payload.runTracker = tr;
-        payload.seededMovesCount = tr.movesCount;
-        payload.seededMoveHash = tr.moveHash;
-        payload.seal = BlockBlast.AntiCheat.computeSaveSeal(payload);
+        if (this.mode === 'seeded') {
+          payload.seededMovesCount = tr.movesCount;
+          payload.seededMoveHash = tr.moveHash;
+          payload.seal = BlockBlast.AntiCheat.computeSaveSeal(payload);
+        }
       }
 
       localStorage.setItem(this._storageKeyForMode(this.mode, this.seedCode), JSON.stringify(payload));
@@ -359,7 +362,8 @@
         this._initSeededRngForLevel(this.seedCode, this.adventureLevel, this.traysDealt);
       } else {
         this.seededRng = null;
-        this.runTracker = null;
+        this.runTracker = new BlockBlast.AntiCheat.RunTracker(this.mode === 'adventure' ? 'GLOBAL-ADV' : 'GLOBAL-CLS');
+        if (data.runTracker) this.runTracker.restoreState(data.runTracker);
       }
 
       if (this.isTrayEmpty()) {
@@ -399,7 +403,7 @@
     this.mode = 'classic';
     this._saveLastMode();
     this.seededRng = null;
-    this.runTracker = null;
+    this.runTracker = new BlockBlast.AntiCheat.RunTracker('GLOBAL-CLS');
     this.board = createEmptyBoard();
     this.score = 0;
     this.combo = 0;
@@ -422,7 +426,7 @@
     this.mode = 'adventure';
     this._saveLastMode();
     this.seededRng = null;
-    this.runTracker = null;
+    this.runTracker = new BlockBlast.AntiCheat.RunTracker('GLOBAL-ADV');
 
     const lvl = Math.max(1, Math.floor(levelNum || this.highestAdventureLevel || 1));
     const built = BlockBlast.buildAdventureLevel(lvl);
@@ -558,6 +562,118 @@
     });
   };
 
+  GameEngine.prototype._loadGlobalSnapshots = function () {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_GLOBAL_SNAPSHOT);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  };
+
+  GameEngine.prototype._saveGlobalSnapshot = function (mode, snap) {
+    if (mode !== 'classic' && mode !== 'adventure') return;
+    try {
+      const all = this._loadGlobalSnapshots();
+      const prev = all[mode];
+      const better =
+        !prev ||
+        (mode === 'adventure'
+          ? (snap.levelReached || 1) > (prev.levelReached || 1) ||
+            ((snap.levelReached || 1) === (prev.levelReached || 1) && (snap.score || 0) >= (prev.score || 0))
+          : (snap.score || 0) >= (prev.score || 0));
+      if (better) {
+        all[mode] = snap;
+        localStorage.setItem(STORAGE_KEY_GLOBAL_SNAPSHOT, JSON.stringify(all));
+      }
+    } catch (e) {}
+  };
+
+  GameEngine.prototype._captureLiveGlobalSnapshot = function (mode) {
+    const tr = this.runTracker;
+    const movesCount = Math.max(1, tr ? tr.movesCount : this.piecesPlaced || 0);
+    const totalLines = Math.max(0, Math.floor(this.totalLinesCleared || 0));
+    const maxCombo = Math.max(0, Math.min(totalLines, Math.floor(this.maxCombo || 0)));
+    const safeMoves = Math.max(movesCount, Math.ceil(totalLines / 6) || 1);
+    const durationMs = Math.max(200, Math.floor(tr ? tr.getDurationMs() : safeMoves * 900), safeMoves * 160);
+    const rawHash = tr && tr.moveHash ? String(tr.moveHash) : BlockBlast.AntiCheat.hashString32('GLOBAL|' + mode + '|' + safeMoves + '|' + this.score).toString(16).padStart(8, '0');
+    const moveHash = rawHash.toUpperCase().replace(/[^0-9A-F]/g, '0').padStart(8, '0').slice(0, 8);
+
+    const snap = {
+      mode: mode,
+      score: Math.max(0, Math.floor(this.score || 0)),
+      maxCombo: maxCombo,
+      totalLines: totalLines,
+      movesCount: safeMoves,
+      durationMs: durationMs,
+      moveHash: moveHash,
+    };
+    if (mode === 'adventure') {
+      snap.levelReached = Math.max(1, Math.min(500, Math.floor(Math.max(this.adventureLevel || 1, this.highestAdventureLevel || 1))));
+    }
+    const ceiling =
+      mode === 'adventure'
+        ? snap.movesCount * 12 + snap.totalLines * 260 + snap.maxCombo * snap.totalLines * 40 + snap.levelReached * 500
+        : snap.movesCount * 12 + snap.totalLines * 260 + snap.maxCombo * snap.totalLines * 40 + 600;
+    if (snap.score > ceiling) snap.score = ceiling;
+    return snap;
+  };
+
+  GameEngine.prototype.buildGlobalSubmission = function (modeOverride, playerName) {
+    const mode = modeOverride || this.mode;
+    if (mode !== 'classic' && mode !== 'adventure') return null;
+    const cleanName = BlockBlast.AntiCheat.sanitizePlayerName(playerName);
+
+    let bestSnap = this._loadGlobalSnapshots()[mode] || null;
+    const hasLiveMoves = this.mode === mode && ((this.runTracker && this.runTracker.movesCount > 0) || this.piecesPlaced > 0);
+    if (hasLiveMoves) {
+      const liveSnap = this._captureLiveGlobalSnapshot(mode);
+      this._saveGlobalSnapshot(mode, liveSnap);
+      bestSnap = this._loadGlobalSnapshots()[mode] || liveSnap;
+    } else if (!bestSnap && mode === 'adventure' && this.highestAdventureLevel > 1) {
+      const lvl = Math.max(1, Math.min(500, Math.floor(this.highestAdventureLevel)));
+      const moves = Math.max(2, lvl * 2);
+      bestSnap = {
+        mode: 'adventure',
+        levelReached: lvl,
+        score: 0,
+        maxCombo: 0,
+        totalLines: 0,
+        movesCount: moves,
+        durationMs: moves * 800,
+        moveHash: BlockBlast.AntiCheat.hashString32('GLOBAL|ADV|' + lvl).toString(16).padStart(8, '0').toUpperCase(),
+      };
+    }
+
+    if (!bestSnap) return null;
+
+    const entry = {
+      mode: mode,
+      playerName: cleanName,
+      score: Math.max(0, Math.floor(bestSnap.score || 0)),
+      maxCombo: Math.max(0, Math.floor(bestSnap.maxCombo || 0)),
+      totalLines: Math.max(0, Math.floor(bestSnap.totalLines || 0)),
+      movesCount: Math.max(1, Math.floor(bestSnap.movesCount || 1)),
+      durationMs: Math.max(200, Math.floor(bestSnap.durationMs || 600)),
+      moveHash: String(bestSnap.moveHash || '00000000').toUpperCase().replace(/[^0-9A-F]/g, '0').padStart(8, '0').slice(0, 8),
+      verified: true,
+      updatedAt: Date.now(),
+    };
+    if (mode === 'adventure') {
+      entry.levelReached = Math.max(1, Math.min(500, Math.floor(Math.max(bestSnap.levelReached || 1, this.highestAdventureLevel || 1))));
+    }
+    if (entry.maxCombo > entry.totalLines) entry.totalLines = entry.maxCombo;
+    if (entry.totalLines > entry.movesCount * 6) entry.movesCount = Math.ceil(entry.totalLines / 6);
+    entry.durationMs = Math.max(entry.durationMs, entry.movesCount * 160);
+    const ceiling =
+      mode === 'adventure'
+        ? entry.movesCount * 12 + entry.totalLines * 260 + entry.maxCombo * entry.totalLines * 40 + entry.levelReached * 500
+        : entry.movesCount * 12 + entry.totalLines * 260 + entry.maxCombo * entry.totalLines * 40 + 600;
+    if (entry.score > ceiling) entry.score = ceiling;
+    entry.proofToken = BlockBlast.AntiCheat.computeGlobalProofToken(entry);
+    return entry;
+  };
+
   GameEngine.prototype.newGame = function () {
     if (this.mode === 'adventure') {
       this.startAdventureLevel(this.adventureLevel);
@@ -618,6 +734,30 @@
     return filled / (BOARD_SIZE * BOARD_SIZE);
   };
 
+  GameEngine.prototype._analyzeBoardMetrics = function (board) {
+    let filled = 0;
+    let isolatedFilled = 0;
+    let isolatedHoles = 0;
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        const has = board[r][c] !== null;
+        let sameN = 0;
+        let totalN = 0;
+        if (r > 0) { totalN++; if ((board[r - 1][c] !== null) === has) sameN++; }
+        if (r < BOARD_SIZE - 1) { totalN++; if ((board[r + 1][c] !== null) === has) sameN++; }
+        if (c > 0) { totalN++; if ((board[r][c - 1] !== null) === has) sameN++; }
+        if (c < BOARD_SIZE - 1) { totalN++; if ((board[r][c + 1] !== null) === has) sameN++; }
+        if (has) {
+          filled++;
+          if (sameN === 0) isolatedFilled++;
+        } else if (sameN === 0 && totalN >= 3) {
+          isolatedHoles++;
+        }
+      }
+    }
+    return { filled: filled, isolatedFilled: isolatedFilled, isolatedHoles: isolatedHoles };
+  };
+
   GameEngine.prototype._simulatePlacement = function (board, shape, startRow, startCol) {
     const copy = cloneBoard(board);
     for (let i = 0; i < shape.cells.length; i++) {
@@ -653,21 +793,36 @@
     for (let i = 0; i < fullCols.length; i++) {
       for (let r = 0; r < BOARD_SIZE; r++) copy[r][fullCols[i]] = null;
     }
-    return { board: copy, cleared: fullRows.length + fullCols.length };
+    const metrics = this._analyzeBoardMetrics(copy);
+    return {
+      board: copy,
+      cleared: fullRows.length + fullCols.length,
+      remaining: metrics.filled,
+      allClear: fullRows.length + fullCols.length > 0 && metrics.filled === 0,
+      isolatedFilled: metrics.isolatedFilled,
+      isolatedHoles: metrics.isolatedHoles,
+    };
   };
 
   GameEngine.prototype._findFirstPlayableSpot = function (board, shape) {
     const maxR = BOARD_SIZE - shape.rows;
     const maxC = BOARD_SIZE - shape.cols;
     let best = null;
+    let bestScore = -Infinity;
     for (let r = 0; r <= maxR; r++) {
       for (let c = 0; c <= maxC; c++) {
-        if (this.canPlace(shape, r, c, board)) {
-          const sim = this._simulatePlacement(board, shape, r, c);
-          if (!best || sim.cleared > best.cleared) {
-            best = { r: r, c: c, cleared: sim.cleared, board: sim.board };
-            if (best.cleared >= 3) return best;
-          }
+        if (!this.canPlace(shape, r, c, board)) continue;
+        const sim = this._simulatePlacement(board, shape, r, c);
+        const evalScore =
+          (sim.allClear ? 1000 : 0) +
+          sim.cleared * 48 -
+          sim.isolatedFilled * 9 -
+          sim.isolatedHoles * 7 -
+          sim.remaining * 0.4;
+        if (evalScore > bestScore) {
+          bestScore = evalScore;
+          best = sim;
+          if (sim.allClear) return best;
         }
       }
     }
@@ -675,11 +830,378 @@
   };
 
   /**
-   * Smart combo-friendly tray dealer:
-   * - Deterministic in Seeded Friends mode so all friends get identical pieces
-   * - Opening Grace (first 2 trays in Adventure/Seeded): sequentially guarantees ALL 3 pieces fit
-   * - Big Combo Opportunity Bias: strongly boosts shapes that can clear 2+ lines (4.5x) or extend active combos (3.2x)
-   * - Keeps 1x1 dot and 3-cell diagonals rare
+   * Exact bounded backtracking tiler: decomposes an 8x8 empty-cell mask into 1..maxPieces
+   * interlocking shapes from `shapes` so placing them fills EVERY cell in the mask with
+   * zero overhang and zero leftover single blocks. Runs in <1ms with strict step budget.
+   */
+  GameEngine.prototype._tileMaskExact = function (needGrid, needCount, shapes, maxPieces, rng, allowDot) {
+    if (needCount <= 0 || maxPieces <= 0) return null;
+
+    // Filter out awkward diagonals; prefer larger connected shapes (2..6 cells) before 1x1 dot
+    const filtered = shapes.filter(function (s) {
+      if (s.id.indexOf('diag') === 0) return false;
+      if (s.id === 'dot' && !allowDot) return false;
+      return s.cellCount <= needCount;
+    });
+    if (filtered.length === 0) return null;
+
+    // Deterministic gentle shuffle within same cellCount, ordered largest -> smallest
+    const ordered = filtered.slice().sort(function (a, b) {
+      if (b.cellCount !== a.cellCount) return b.cellCount - a.cellCount;
+      return rng() - 0.5;
+    });
+
+    const grid = [];
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      grid.push(needGrid[r].slice());
+    }
+    const budget = { left: 420 };
+
+    function search(remaining, piecesLeft) {
+      if (remaining === 0) return [];
+      if (piecesLeft === 0 || budget.left <= 0) return null;
+      budget.left--;
+
+      // Canonical first uncovered cell eliminates duplicate permutations
+      let r0 = -1;
+      let c0 = -1;
+      for (let r = 0; r < BOARD_SIZE && r0 === -1; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if (grid[r][c]) {
+            r0 = r;
+            c0 = c;
+            break;
+          }
+        }
+      }
+      if (r0 === -1) return [];
+
+      for (let si = 0; si < ordered.length; si++) {
+        const shape = ordered[si];
+        if (shape.cellCount > remaining) continue;
+        if (shape.id === 'dot' && remaining > 1 && piecesLeft > 1) continue;
+
+        const cells = shape.cells;
+        for (let ai = 0; ai < cells.length; ai++) {
+          const startR = r0 - cells[ai].r;
+          const startC = c0 - cells[ai].c;
+          if (startR < 0 || startC < 0 || startR + shape.rows > BOARD_SIZE || startC + shape.cols > BOARD_SIZE) {
+            continue;
+          }
+
+          let fits = true;
+          for (let ci = 0; ci < cells.length; ci++) {
+            if (!grid[startR + cells[ci].r][startC + cells[ci].c]) {
+              fits = false;
+              break;
+            }
+          }
+          if (!fits) continue;
+
+          for (let ci = 0; ci < cells.length; ci++) {
+            grid[startR + cells[ci].r][startC + cells[ci].c] = false;
+          }
+          const rest = search(remaining - shape.cellCount, piecesLeft - 1);
+          for (let ci = 0; ci < cells.length; ci++) {
+            grid[startR + cells[ci].r][startC + cells[ci].c] = true;
+          }
+
+          if (rest !== null) {
+            return [shape].concat(rest);
+          }
+          if (budget.left <= 0) return null;
+        }
+      }
+      return null;
+    }
+
+    return search(needCount, maxPieces);
+  };
+
+  /**
+   * Builds an exact 1..3 piece ALL-CLEAR blueprint whenever all occupied blocks on the board
+   * can be covered by <= 3 rows/cols whose empty gaps tile cleanly into real shapes.
+   */
+  GameEngine.prototype._planAllClearTray = function (board, pool, rng) {
+    const activeRows = [];
+    const activeCols = [];
+    let totalFilled = 0;
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      let rHas = false;
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (board[r][c] !== null) {
+          rHas = true;
+          totalFilled++;
+        }
+      }
+      if (rHas) activeRows.push(r);
+    }
+    if (totalFilled === 0 || totalFilled > 30) return null;
+
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        if (board[r][c] !== null) {
+          activeCols.push(c);
+          break;
+        }
+      }
+    }
+
+    const candidates = [];
+    const seenKeys = Object.create(null);
+    function addCover(rows, cols) {
+      const rSorted = rows.slice().sort(function (a, b) { return a - b; });
+      const cSorted = cols.slice().sort(function (a, b) { return a - b; });
+      const key = rSorted.join(',') + '|' + cSorted.join(',');
+      if (seenKeys[key]) return;
+      seenKeys[key] = true;
+
+      const needGrid = [];
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        needGrid.push([false, false, false, false, false, false, false, false]);
+      }
+      let needCount = 0;
+      for (let i = 0; i < rSorted.length; i++) {
+        const rr = rSorted[i];
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if (board[rr][c] === null && !needGrid[rr][c]) {
+            needGrid[rr][c] = true;
+            needCount++;
+          }
+        }
+      }
+      for (let i = 0; i < cSorted.length; i++) {
+        const cc = cSorted[i];
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          if (board[r][cc] === null && !needGrid[r][cc]) {
+            needGrid[r][cc] = true;
+            needCount++;
+          }
+        }
+      }
+      if (needCount >= 1 && needCount <= 15) {
+        candidates.push({ needGrid: needGrid, needCount: needCount });
+      }
+    }
+
+    if (activeRows.length <= 3) addCover(activeRows, []);
+    if (activeCols.length <= 3) addCover([], activeCols);
+
+    // Greedy mixed row+col covers (both row-first and col-first tie-breaking) for L/cross/scattered boards
+    for (let preferCol = 0; preferCol <= 1; preferCol++) {
+      const rem = [];
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if (board[r][c] !== null) rem.push({ r: r, c: c });
+        }
+      }
+      const pickRows = [];
+      const pickCols = [];
+      let uncovered = rem;
+      for (let step = 0; step < 3 && uncovered.length > 0; step++) {
+        let bestType = 'row';
+        let bestIdx = -1;
+        let bestCount = 0;
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          let cnt = 0;
+          for (let k = 0; k < uncovered.length; k++) if (uncovered[k].r === r) cnt++;
+          if (cnt > bestCount || (cnt === bestCount && !preferCol && bestType === 'col')) {
+            bestCount = cnt;
+            bestType = 'row';
+            bestIdx = r;
+          }
+        }
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          let cnt = 0;
+          for (let k = 0; k < uncovered.length; k++) if (uncovered[k].c === c) cnt++;
+          if (cnt > bestCount || (cnt === bestCount && preferCol && bestType === 'row')) {
+            bestCount = cnt;
+            bestType = 'col';
+            bestIdx = c;
+          }
+        }
+        if (bestCount === 0) break;
+        if (bestType === 'row') {
+          pickRows.push(bestIdx);
+          uncovered = uncovered.filter(function (p) { return p.r !== bestIdx; });
+        } else {
+          pickCols.push(bestIdx);
+          uncovered = uncovered.filter(function (p) { return p.c !== bestIdx; });
+        }
+      }
+      if (uncovered.length === 0) {
+        addCover(pickRows, pickCols);
+      }
+    }
+
+    candidates.sort(function (a, b) {
+      return a.needCount - b.needCount;
+    });
+
+    const fullShapes = pool.length >= 12 ? pool : BlockBlast.SHAPES;
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      // First try without 1x1 dot so pieces feel chunky & interlocking; allow dot only if strictly needed for 1-cell gap
+      let sol = this._tileMaskExact(cand.needGrid, cand.needCount, fullShapes, 3, rng, false);
+      if (!sol && cand.needCount <= 6) {
+        sol = this._tileMaskExact(cand.needGrid, cand.needCount, BlockBlast.SHAPES, 3, rng, true);
+      }
+      if (sol && sol.length >= 1 && sol.length <= 3) {
+        return sol;
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Plans 2 genuinely interlocking/complementary pieces on mid-game boards so trays feel
+   * cohesive and connected: either tiling the exact empty gap of a high-priority row/col
+   * (or adjacent 2-line band) together, or pairing a setup piece with a line-clearing finisher.
+   */
+  GameEngine.prototype._planConnectedSynergyPair = function (board, pool, rng) {
+    const lines = [];
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      let filled = 0;
+      let orphans = 0;
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (board[r][c] !== null) {
+          filled++;
+          const hasNeighbor =
+            (r > 0 && board[r - 1][c] !== null) ||
+            (r < BOARD_SIZE - 1 && board[r + 1][c] !== null) ||
+            (c > 0 && board[r][c - 1] !== null) ||
+            (c < BOARD_SIZE - 1 && board[r][c + 1] !== null);
+          if (!hasNeighbor) orphans++;
+        }
+      }
+      if (filled >= 2 && filled <= 7) {
+        lines.push({ type: 'row', idx: r, filled: filled, empty: BOARD_SIZE - filled, priority: filled * 3 + orphans * 5 });
+      }
+    }
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      let filled = 0;
+      let orphans = 0;
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        if (board[r][c] !== null) {
+          filled++;
+          const hasNeighbor =
+            (r > 0 && board[r - 1][c] !== null) ||
+            (r < BOARD_SIZE - 1 && board[r + 1][c] !== null) ||
+            (c > 0 && board[r][c - 1] !== null) ||
+            (c < BOARD_SIZE - 1 && board[r][c + 1] !== null);
+          if (!hasNeighbor) orphans++;
+        }
+      }
+      if (filled >= 2 && filled <= 7) {
+        lines.push({ type: 'col', idx: c, filled: filled, empty: BOARD_SIZE - filled, priority: filled * 3 + orphans * 5 });
+      }
+    }
+    if (lines.length === 0) return null;
+
+    lines.sort(function (a, b) {
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      return rng() - 0.5;
+    });
+
+    const topLines = lines.slice(0, 5);
+
+    // Try adjacent 2-line double-clear tiling first (creates super-satisfying interlocking L/T/Rect/Sq2 combos!)
+    for (let i = 0; i < topLines.length; i++) {
+      const l1 = topLines[i];
+      for (let j = i + 1; j < topLines.length; j++) {
+        const l2 = topLines[j];
+        if (l1.type !== l2.type || Math.abs(l1.idx - l2.idx) !== 1) continue;
+        const needGrid = [];
+        for (let r = 0; r < BOARD_SIZE; r++) needGrid.push([false, false, false, false, false, false, false, false]);
+        let needCount = 0;
+        const pair = [l1, l2];
+        for (let p = 0; p < 2; p++) {
+          for (let k = 0; k < BOARD_SIZE; k++) {
+            const rr = pair[p].type === 'row' ? pair[p].idx : k;
+            const cc = pair[p].type === 'row' ? k : pair[p].idx;
+            if (board[rr][cc] === null && !needGrid[rr][cc]) {
+              needGrid[rr][cc] = true;
+              needCount++;
+            }
+          }
+        }
+        if (needCount >= 4 && needCount <= 10) {
+          const sol = this._tileMaskExact(needGrid, needCount, pool, 2, rng, false);
+          if (sol && sol.length === 2) return sol;
+        }
+      }
+    }
+
+    // Next try exact 2-piece tiling of the highest-priority single row/col (e.g. 2-cell + 3-cell gap = connected clear!)
+    for (let i = 0; i < topLines.length; i++) {
+      const ln = topLines[i];
+      if (ln.empty < 3 || ln.empty > 6) continue;
+      const needGrid = [];
+      for (let r = 0; r < BOARD_SIZE; r++) needGrid.push([false, false, false, false, false, false, false, false]);
+      let needCount = 0;
+      for (let k = 0; k < BOARD_SIZE; k++) {
+        const rr = ln.type === 'row' ? ln.idx : k;
+        const cc = ln.type === 'row' ? k : ln.idx;
+        if (board[rr][cc] === null) {
+          needGrid[rr][cc] = true;
+          needCount++;
+        }
+      }
+      const sol = this._tileMaskExact(needGrid, needCount, pool, 2, rng, false);
+      if (sol && sol.length === 2) return sol;
+    }
+
+    // Fallback: 2-step simulated setup + finisher pair (Piece A feeds a target line, Piece B clears it!)
+    const fittable = pool.filter(function (s) {
+      return s.cellCount >= 3 && s.id.indexOf('diag') !== 0 && this.canPlaceAnywhere(s, board);
+    }, this);
+    if (fittable.length < 2) return null;
+
+    const sampleA = fittable.slice().sort(function () { return rng() - 0.5; }).slice(0, 8);
+    const target = topLines[0];
+    for (let i = 0; i < sampleA.length; i++) {
+      const shapeA = sampleA[i];
+      // Find placement of A that contributes >= 2 cells onto target line
+      let bestSimA = null;
+      const maxR = BOARD_SIZE - shapeA.rows;
+      const maxC = BOARD_SIZE - shapeA.cols;
+      for (let r = 0; r <= maxR && !bestSimA; r++) {
+        for (let c = 0; c <= maxC && !bestSimA; c++) {
+          if (!this.canPlace(shapeA, r, c, board)) continue;
+          let hits = 0;
+          for (let ci = 0; ci < shapeA.cells.length; ci++) {
+            const cr = r + shapeA.cells[ci].r;
+            const cc = c + shapeA.cells[ci].c;
+            if ((target.type === 'row' && cr === target.idx) || (target.type === 'col' && cc === target.idx)) hits++;
+          }
+          if (hits >= 2) {
+            bestSimA = this._simulatePlacement(board, shapeA, r, c);
+          }
+        }
+      }
+      if (!bestSimA) continue;
+
+      // Find Piece B that immediately clears >= 1 line on simBoardA
+      const finishers = pool.filter(function (s) {
+        return s.id !== shapeA.id && s.cellCount >= 2 && s.id.indexOf('diag') !== 0 && this.canPlaceAnywhere(s, bestSimA.board);
+      }, this);
+      for (let j = 0; j < finishers.length; j++) {
+        const spotB = this._findFirstPlayableSpot(bestSimA.board, finishers[j]);
+        if (spotB && spotB.cleared >= 1) {
+          return [shapeA, finishers[j]];
+        }
+      }
+    }
+
+    return null;
+  };
+
+  /**
+   * Tactical, Connected & Achievable All-Clear Tray Dealer:
+   * - Preserves strong strategic challenge with bold 4-9 cell blocks
+   * - Plans exact 1..3 piece ALL-CLEAR blueprints when remaining blocks are in striking range
+   * - Pairs complementary, interlocking 2-piece line-clear combos during mid-game so pieces feel connected
+   * - Remains 100% deterministic in Seeded Friends mode
    */
   GameEngine.prototype.dealTray = function () {
     if (this.mode === 'seeded') {
@@ -689,13 +1211,13 @@
     const rng = this._rng.bind(this);
     const isLevel = this.isLevelMode();
     const isOpeningFirst = this.traysDealt === 0;
-    const isOpeningGrace = isLevel && this.traysDealt < 2;
+    const isOpeningGrace = isLevel && this.traysDealt === 0;
 
     let maxTier;
     if (isLevel) {
-      maxTier = isOpeningFirst ? 2 : this.levelMaxTier || (this.adventureLevel <= 2 ? 1 : this.adventureLevel <= 6 ? 2 : 3);
+      maxTier = isOpeningFirst ? 2 : this.adventureLevel <= 2 ? 2 : 3;
     } else {
-      maxTier = this.score < 120 ? 1 : this.score < 350 ? 2 : 3;
+      maxTier = this.score < 35 ? 2 : 3;
     }
 
     let basePool = BlockBlast.SHAPES.filter(function (s) {
@@ -704,7 +1226,7 @@
 
     if (isLevel && isOpeningFirst) {
       const friendlyOpening = basePool.filter(function (s) {
-        return s.cellCount <= 4 && s.id.indexOf('diag') !== 0 && s.id !== 'dot';
+        return s.cellCount >= 2 && s.cellCount <= 4 && s.id.indexOf('diag') !== 0;
       });
       if (friendlyOpening.length >= 6) {
         basePool = friendlyOpening;
@@ -713,11 +1235,45 @@
 
     const allShapes = BlockBlast.SHAPES;
     const occupancy = this.getOccupancyRatio();
-    const advTightness = isLevel ? Math.min(1, (this.adventureLevel - 1) / 14) : 0;
+    const initialMetrics = this._analyzeBoardMetrics(this.board);
     const chosenShapes = [];
     let simBoard = cloneBoard(this.board);
+    let plannedAllClear = false;
 
-    for (let slot = 0; slot < 3; slot++) {
+    // 1. Exact ALL-CLEAR Blueprint: when board has 1..30 remaining cells, serve interlocking shapes that wipe 100%!
+    if (
+      !isOpeningFirst &&
+      initialMetrics.filled >= 1 &&
+      initialMetrics.filled <= 30 &&
+      (initialMetrics.filled <= 24 || rng() < 0.72)
+    ) {
+      const allClearPlan = this._planAllClearTray(this.board, basePool, rng);
+      if (allClearPlan && allClearPlan.length >= 1) {
+        plannedAllClear = true;
+        for (let i = 0; i < allClearPlan.length && chosenShapes.length < 3; i++) {
+          chosenShapes.push(allClearPlan[i]);
+          const sp = this._findFirstPlayableSpot(simBoard, allClearPlan[i]);
+          if (sp) simBoard = sp.board;
+        }
+      }
+    }
+
+    // 2. Connected Mid-Game Synergy: pair 2 interlocking pieces that clear a target line / stray blocks together!
+    if (chosenShapes.length === 0 && !isOpeningFirst && initialMetrics.filled >= 6 && rng() < 0.82) {
+      const connectedPair = this._planConnectedSynergyPair(this.board, basePool, rng);
+      if (connectedPair && connectedPair.length === 2) {
+        for (let i = 0; i < connectedPair.length; i++) {
+          chosenShapes.push(connectedPair[i]);
+          const sp = this._findFirstPlayableSpot(simBoard, connectedPair[i]);
+          if (sp) simBoard = sp.board;
+        }
+      }
+    }
+
+    // 3. Fill any remaining tray slots (keeping bold 4+ cell strategic challenge intact!)
+    const seekAllClear = plannedAllClear || (initialMetrics.filled >= 3 && initialMetrics.filled <= 18);
+    for (let slot = chosenShapes.length; slot < 3; slot++) {
+      const beforeMetrics = this._analyzeBoardMetrics(simBoard);
       let fittable = basePool.filter(function (shape) {
         return this.canPlaceAnywhere(shape, simBoard);
       }, this);
@@ -732,15 +1288,24 @@
         isOpeningGrace ||
         isOpeningFirst ||
         slot === 0 ||
-        (slot === 1 && occupancy > 0.38 && rng() > advTightness * 0.4);
+        plannedAllClear ||
+        (slot === 1 && occupancy > 0.56 && rng() > 0.45);
 
       let candidatePool = mustFit && fittable.length > 0 ? fittable : basePool;
+
+      // Keep difficulty sharp: ensure at least 1 bold strategic anchor piece (4+ cells) when filling the last slot
+      const hasBoldPiece = chosenShapes.some(function (c) { return c.cellCount >= 4; });
+      if (!isOpeningFirst && slot === 2 && !hasBoldPiece) {
+        const boldCandidates = candidatePool.filter(function (s) { return s.cellCount >= 4; });
+        if (boldCandidates.length > 0) candidatePool = boldCandidates;
+      }
 
       const hasSmallCorner = chosenShapes.some(function (chosen) {
         return chosen.id.indexOf('c2_') === 0;
       });
       const uniquePool = candidatePool.filter(function (s) {
         if (hasSmallCorner && s.id.indexOf('c2_') === 0) return false;
+        if (s.id === 'dot' && !seekAllClear && beforeMetrics.isolatedHoles === 0) return false;
         return chosenShapes.every(function (chosen) {
           return chosen.id !== s.id;
         });
@@ -748,22 +1313,39 @@
 
       const finalPool = uniquePool.length > 0 ? uniquePool : candidatePool;
 
-      // Compute combo-opportunity weight overrides so big combos (2+ lines & streak extenders) appear more often!
       const weights = finalPool.map(function (shape) {
         let w = shape.weight;
         const spot = this._findFirstPlayableSpot(simBoard, shape);
-        if (spot && spot.cleared > 0) {
-          if (spot.cleared >= 2) {
-            w *= 4.8; // Huge preference for multi-line combo setups!
+
+        if (!isOpeningFirst && shape.cellCount >= 4) {
+          w *= this.score >= 250 || this.adventureLevel >= 4 ? 1.45 : 1.2;
+        }
+        if (shape.cellCount <= 2 && !seekAllClear && beforeMetrics.isolatedHoles === 0) {
+          w *= 0.62;
+        }
+
+        if (spot) {
+          if (spot.allClear) {
+            w *= 34.0;
+          } else if (spot.cleared > 0) {
+            const reducedOrphans = beforeMetrics.isolatedFilled - spot.isolatedFilled;
+            const reducedHoles = beforeMetrics.isolatedHoles - spot.isolatedHoles;
+            if (spot.cleared >= 2) {
+              w *= 4.4;
+            } else {
+              w *= this.combo >= 1 ? 2.8 : 1.8;
+            }
+            if (reducedOrphans > 0) w *= 1 + Math.min(2.6, reducedOrphans * 0.9);
+            if (reducedHoles > 0) w *= 1 + Math.min(1.5, reducedHoles * 0.5);
           } else {
-            w *= this.combo >= 1 ? 3.2 : 2.1; // Keep active combo streaks flowing!
-          }
-          // Extra bonus on Adventure/Seeded opening slot 0 for a satisfying first clear
-          if (isLevel && isOpeningFirst && slot === 0) {
-            w *= 2.0;
+            const addedOrphans = spot.isolatedFilled - beforeMetrics.isolatedFilled;
+            const addedHoles = spot.isolatedHoles - beforeMetrics.isolatedHoles;
+            if (addedOrphans > 0) w *= 0.58;
+            if (addedHoles > 0) w *= 0.62;
+            if (addedHoles < 0) w *= 1.55;
           }
         }
-        return w;
+        return Math.max(0.05, w);
       }, this);
 
       const picked = BlockBlast.pickWeightedShape(finalPool, rng, weights);
@@ -928,11 +1510,7 @@
       this.movesSinceClear = 0;
       this.totalLinesCleared += linesCleared;
 
-      // Unlock +1 Swap Joker whenever Combo hits x4 (and every multiple of 4: x4, x8, x12...)
-      if (this.combo >= 4 && this.combo % 4 === 0 && this.jokerCharges < 3) {
-        this.jokerCharges++;
-        jokerEarned = true;
-      }
+      // Jokers are earned exclusively via Rewarded Ads (Combo x4 auto-unlock disabled)
 
       const multiLineBase = linesCleared * 10 * linesCleared;
       const comboBonus = this.combo > 1 ? this.combo * 15 * linesCleared : 0;
@@ -956,17 +1534,20 @@
       this.seededTotalScore += pointsGained;
       if (this.combo > this.seededMaxCombo) this.seededMaxCombo = this.combo;
       this.seededTotalLines += linesCleared;
-      if (this.runTracker) {
-        this.runTracker.recordMove(
-          this.adventureLevel,
-          trayIndex,
-          startRow,
-          startCol,
-          pointsGained,
-          linesCleared,
-          this.combo
-        );
-      }
+    }
+    if (this.runTracker) {
+      this.runTracker.recordMove(
+        this.mode === 'classic' ? 1 : this.adventureLevel,
+        trayIndex,
+        startRow,
+        startCol,
+        pointsGained,
+        linesCleared,
+        this.combo
+      );
+    }
+    if (this.mode === 'classic' || this.mode === 'adventure') {
+      this._saveGlobalSnapshot(this.mode, this._captureLiveGlobalSnapshot(this.mode));
     }
 
     let brokeBestNow = false;
@@ -1131,6 +1712,22 @@
     });
 
     return this.jokerOffer;
+  };
+
+  /**
+   * Grants +1 Swap Joker charge from a completed Rewarded Ad (max 3 charges).
+   */
+  GameEngine.prototype.grantRewardedJoker = function () {
+    if (this.jokerCharges >= 3) {
+      return { ok: true, jokerCharges: this.jokerCharges };
+    }
+    this.jokerCharges = Math.min(3, (this.jokerCharges || 0) + 1);
+    this.jokerOffer = null;
+    if (this.gameOver && !this.isTrayEmpty()) {
+      this.gameOver = false;
+    }
+    this.saveState();
+    return { ok: true, jokerCharges: this.jokerCharges };
   };
 
   /**

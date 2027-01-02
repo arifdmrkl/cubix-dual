@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cubix-dual-v24';
+const CACHE_NAME = 'cubix-dual-v30';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/engine.js',
   './js/firebase-provider.js',
   './js/leaderboard.js',
+  './js/ads.js',
   './js/audio.js',
   './js/particles.js',
   './js/renderer.js',

@@ -119,6 +119,71 @@
     return toHex8(lane1) + toHex8(lane2);
   }
 
+  function computeGlobalProofToken(entry) {
+    const mode = entry.mode === 'adventure' ? 'adventure' : 'classic';
+    const canonical = [
+      INTEGRITY_SALT,
+      'GLOBAL',
+      mode,
+      String(entry.playerName || '').trim(),
+      Math.floor(Number(entry.score) || 0),
+      mode === 'adventure' ? Math.floor(Number(entry.levelReached) || 1) : 1,
+      Math.floor(Number(entry.maxCombo) || 0),
+      Math.floor(Number(entry.movesCount) || 0),
+      Math.floor(Number(entry.totalLines) || 0),
+      Math.floor(Number(entry.durationMs) || 0),
+      String(entry.moveHash || '00000000').toUpperCase(),
+    ].join('|');
+
+    const lane1 = hashString32(canonical);
+    const lane2 = hashString32(canonical + '|' + toHex8(lane1) + '|' + INTEGRITY_SALT);
+    return toHex8(lane1) + toHex8(lane2);
+  }
+
+  function verifyGlobalSubmission(entry) {
+    if (!entry || typeof entry !== 'object') {
+      return { ok: false, reason: msg('ac_bad_format') };
+    }
+    const mode = entry.mode === 'adventure' ? 'adventure' : entry.mode === 'classic' ? 'classic' : '';
+    if (!mode) return { ok: false, reason: msg('ac_bad_format') };
+
+    const score = Math.floor(Number(entry.score));
+    const levelReached = mode === 'adventure' ? Math.floor(Number(entry.levelReached)) : 1;
+    const maxCombo = Math.floor(Number(entry.maxCombo));
+    const movesCount = Math.floor(Number(entry.movesCount));
+    const totalLines = Math.floor(Number(entry.totalLines));
+    const durationMs = Math.floor(Number(entry.durationMs));
+
+    if (
+      !Number.isFinite(score) || score < 0 ||
+      !Number.isFinite(levelReached) || levelReached < 1 || levelReached > 500 ||
+      !Number.isFinite(maxCombo) || maxCombo < 0 ||
+      !Number.isFinite(movesCount) || movesCount < 1 ||
+      !Number.isFinite(totalLines) || totalLines < 0 ||
+      !Number.isFinite(durationMs) || durationMs < 150
+    ) {
+      return { ok: false, reason: msg('ac_bad_stats') };
+    }
+
+    const expectedToken = computeGlobalProofToken(entry);
+    if (String(entry.proofToken || '').toUpperCase() !== expectedToken) {
+      return { ok: false, reason: msg('ac_bad_proof') };
+    }
+    if (maxCombo > totalLines) return { ok: false, reason: msg('ac_bad_combo') };
+    if (totalLines > movesCount * 6) return { ok: false, reason: msg('ac_bad_lines') };
+    if (mode === 'classic' && movesCount >= 4 && durationMs < movesCount * 150) {
+      return { ok: false, reason: msg('ac_bad_speed') };
+    }
+
+    const maxScore =
+      mode === 'adventure'
+        ? movesCount * 12 + totalLines * 260 + maxCombo * totalLines * 40 + levelReached * 500
+        : movesCount * 12 + totalLines * 260 + maxCombo * totalLines * 40 + 600;
+    if (score > maxScore) return { ok: false, reason: msg('ac_bad_score') };
+
+    return { ok: true, reason: '' };
+  }
+
   /**
    * Multi-layer anti-cheat validation (used both locally on share-code import and server-side).
    */
@@ -347,6 +412,8 @@
     sanitizePlayerName: sanitizePlayerName,
     computeProofToken: computeProofToken,
     verifySubmission: verifySubmission,
+    computeGlobalProofToken: computeGlobalProofToken,
+    verifyGlobalSubmission: verifyGlobalSubmission,
     computeSaveSeal: computeSaveSeal,
     RunTracker: RunTracker,
     encodeShareCode: encodeShareCode,

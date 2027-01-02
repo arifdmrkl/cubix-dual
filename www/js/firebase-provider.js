@@ -161,16 +161,41 @@
       });
     }
 
+    function listEpochKicked(seed, epoch) {
+      const path = '/rooms/' + encodeURIComponent(seed) + '/epochs/' + epoch + '/kicked';
+      return fsGet(path, 'pageSize=60').then(
+        function (res) {
+          const kickedMap = Object.create(null);
+          if (res.notFound || !res.data || !Array.isArray(res.data.documents)) {
+            return kickedMap;
+          }
+          for (let i = 0; i < res.data.documents.length; i++) {
+            const item = fromFsDoc(res.data.documents[i]);
+            if (item && item.playerKey) kickedMap[String(item.playerKey).toLowerCase()] = item;
+            if (item && item.playerName) kickedMap[safeDocId(item.playerName)] = item;
+          }
+          return kickedMap;
+        },
+        function () {
+          return Object.create(null);
+        }
+      );
+    }
+
     function listEpochScores(seed, epoch) {
       const path = '/rooms/' + encodeURIComponent(seed) + '/epochs/' + epoch + '/scores';
-      return fsGet(path, 'pageSize=40').then(function (res) {
+      return Promise.all([fsGet(path, 'pageSize=40'), listEpochKicked(seed, epoch)]).then(function (pair) {
+        const res = pair[0];
+        const kickedMap = pair[1];
         if (res.notFound || !res.data || !Array.isArray(res.data.documents)) {
-          return [];
+          return { entries: [], kickedMap: kickedMap };
         }
         const rawEntries = [];
         for (let i = 0; i < res.data.documents.length; i++) {
           const item = fromFsDoc(res.data.documents[i]);
           if (!item || !item.playerName) continue;
+          const pKey = safeDocId(item.playerName);
+          if (kickedMap[pKey]) continue;
           // Re-verify every cloud record with client AntiCheat before showing it!
           const check = BlockBlast.AntiCheat.verifySubmission(item);
           if (check.ok) {
@@ -178,24 +203,39 @@
             rawEntries.push(item);
           }
         }
-        return sortEntries(rawEntries).slice(0, 30);
+        return { entries: sortEntries(rawEntries).slice(0, 30), kickedMap: kickedMap };
+      });
+    }
+
+    function sortGlobalEntries(mode, entries) {
+      return entries.slice().sort(function (a, b) {
+        if (mode === 'adventure' && (b.levelReached || 1) !== (a.levelReached || 1)) {
+          return (b.levelReached || 1) - (a.levelReached || 1);
+        }
+        if ((b.score || 0) !== (a.score || 0)) {
+          return (b.score || 0) - (a.score || 0);
+        }
+        return (b.maxCombo || 0) - (a.maxCombo || 0);
       });
     }
 
     return {
       name: 'Firebase',
       config: FIREBASE_CONFIG,
+      safeDocId: safeDocId,
 
       fetchBoard: function (seed) {
         const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed);
         return getRoomMeta(norm).then(function (meta) {
           const epoch = meta.exists ? meta.resetEpoch : 1;
-          return listEpochScores(norm, epoch).then(function (entries) {
+          return listEpochScores(norm, epoch).then(function (packed) {
+            const entries = packed.entries;
             const topName = entries.length > 0 ? entries[0].playerName : '';
             return {
               leader: meta.leader || topName || '',
               resetEpoch: epoch,
               entries: entries,
+              kickedMap: packed.kickedMap,
             };
           });
         });
@@ -266,8 +306,8 @@
                 });
               })
               .then(function () {
-                return listEpochScores(norm, epoch).then(function (entries) {
-                  return { ok: true, leader: leader, resetEpoch: epoch, entries: entries };
+                return listEpochScores(norm, epoch).then(function (packed) {
+                  return { ok: true, leader: leader, resetEpoch: epoch, entries: packed.entries, kickedMap: packed.kickedMap };
                 });
               });
           })
@@ -285,7 +325,8 @@
 
         return getRoomMeta(norm)
           .then(function (meta) {
-            return listEpochScores(norm, meta.resetEpoch).then(function (entries) {
+            return listEpochScores(norm, meta.resetEpoch).then(function (packed) {
+              const entries = packed.entries;
               const topName = entries.length > 0 ? entries[0].playerName : '';
               const isCreator = meta.leader && meta.leader.toLowerCase() === requester.toLowerCase();
               const isTop = topName && topName.toLowerCase() === requester.toLowerCase();
@@ -315,6 +356,138 @@
           .catch(function (err) {
             if (err && err.status === 403) {
               return { ok: false, rejected: true, reason: 'Sunucu kuralları sıfırlamaya izin vermedi.' };
+            }
+            throw err;
+          });
+      },
+
+      kickPlayer: function (seed, targetName, leaderName) {
+        const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed);
+        const requester = BlockBlast.AntiCheat.sanitizePlayerName(leaderName);
+        const target = BlockBlast.AntiCheat.sanitizePlayerName(targetName);
+        const targetKey = safeDocId(target);
+
+        return getRoomMeta(norm)
+          .then(function (meta) {
+            if (!meta.exists || !meta.leader || meta.leader.toLowerCase() !== requester.toLowerCase()) {
+              return { ok: false, rejected: true, reason: 'Sadece oda lideri oyuncu atabilir.' };
+            }
+            if (target.toLowerCase() === requester.toLowerCase()) {
+              return { ok: false, rejected: true, reason: 'Oda lideri kendini atamaz.' };
+            }
+            const epoch = meta.resetEpoch || 1;
+            const kickPath =
+              '/rooms/' + encodeURIComponent(norm) + '/epochs/' + epoch + '/kicked/' + encodeURIComponent(targetKey);
+            return fsPatch(kickPath, {
+              seed: norm,
+              playerKey: targetKey,
+              playerName: target,
+              kickedBy: requester,
+              kickedAt: Date.now(),
+            }).then(function () {
+              return listEpochScores(norm, epoch).then(function (packed) {
+                return { ok: true, leader: meta.leader, resetEpoch: epoch, entries: packed.entries, kickedMap: packed.kickedMap };
+              });
+            });
+          })
+          .catch(function (err) {
+            if (err && err.status === 403) {
+              return { ok: false, rejected: true, reason: 'Sunucu kuralları odadan atma işlemine izin vermedi.' };
+            }
+            throw err;
+          });
+      },
+
+      fetchGlobalBoard: function (mode) {
+        const m = mode === 'adventure' ? 'adventure' : 'classic';
+        const col = m === 'adventure' ? '/global_adventure' : '/global_classic';
+        return fsGet(col, 'pageSize=60').then(function (res) {
+          if (res.notFound || !res.data || !Array.isArray(res.data.documents)) {
+            return { entries: [] };
+          }
+          const valid = [];
+          for (let i = 0; i < res.data.documents.length; i++) {
+            const item = fromFsDoc(res.data.documents[i]);
+            if (!item || !item.playerName) continue;
+            item.mode = m;
+            const check = BlockBlast.AntiCheat.verifyGlobalSubmission(item);
+            if (check.ok) {
+              item.verified = true;
+              valid.push(item);
+            }
+          }
+          return { entries: sortGlobalEntries(m, valid).slice(0, 30) };
+        });
+      },
+
+      submitGlobalRun: function (entry) {
+        const check = BlockBlast.AntiCheat.verifyGlobalSubmission(entry);
+        if (!check.ok) {
+          return Promise.resolve({ ok: false, rejected: true, reason: check.reason });
+        }
+        const m = entry.mode === 'adventure' ? 'adventure' : 'classic';
+        const col = m === 'adventure' ? '/global_adventure' : '/global_classic';
+        const playerKey = safeDocId(entry.playerName);
+        const docPath = col + '/' + encodeURIComponent(playerKey);
+
+        return fsGet(docPath, '')
+          .then(function (prevRes) {
+            let shouldWrite = true;
+            if (!prevRes.notFound) {
+              const prev = fromFsDoc(prevRes.data);
+              if (prev) {
+                if (m === 'adventure') {
+                  if (
+                    (prev.levelReached || 1) > entry.levelReached ||
+                    ((prev.levelReached || 1) === entry.levelReached && (prev.score || 0) >= entry.score)
+                  ) {
+                    shouldWrite = false;
+                  }
+                } else if ((prev.score || 0) >= entry.score) {
+                  shouldWrite = false;
+                }
+              }
+            }
+            if (!shouldWrite) return null;
+
+            const payload = {
+              mode: m,
+              playerName: entry.playerName,
+              score: Math.floor(entry.score),
+              maxCombo: Math.floor(entry.maxCombo),
+              totalLines: Math.floor(entry.totalLines),
+              movesCount: Math.floor(entry.movesCount),
+              durationMs: Math.floor(entry.durationMs),
+              moveHash: String(entry.moveHash || '00000000').toUpperCase(),
+              proofToken: String(entry.proofToken || '').toUpperCase(),
+              verified: true,
+              updatedAt: Date.now(),
+            };
+            if (m === 'adventure') {
+              payload.levelReached = Math.floor(entry.levelReached);
+            }
+            return fsPatch(docPath, payload);
+          })
+          .then(function () {
+            return fsGet(col, 'pageSize=60').then(function (res) {
+              const valid = [];
+              if (!res.notFound && res.data && Array.isArray(res.data.documents)) {
+                for (let i = 0; i < res.data.documents.length; i++) {
+                  const item = fromFsDoc(res.data.documents[i]);
+                  if (!item || !item.playerName) continue;
+                  item.mode = m;
+                  if (BlockBlast.AntiCheat.verifyGlobalSubmission(item).ok) {
+                    item.verified = true;
+                    valid.push(item);
+                  }
+                }
+              }
+              return { ok: true, entries: sortGlobalEntries(m, valid).slice(0, 30) };
+            });
+          })
+          .catch(function (err) {
+            if (err && err.status === 403) {
+              return { ok: false, rejected: true, reason: 'Sunucu kuralları global skoru reddetti.' };
             }
             throw err;
           });

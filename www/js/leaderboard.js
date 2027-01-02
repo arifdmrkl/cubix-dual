@@ -4,6 +4,8 @@
   const BlockBlast = (global.BlockBlast = global.BlockBlast || {});
 
   const STORAGE_KEY_LB = 'block_blast_seeded_lb_v2';
+  const STORAGE_KEY_GLOBAL_LB = 'cubix_dual_global_lb_v1';
+  const STORAGE_KEY_JOINED_ROOMS = 'cubix_dual_joined_rooms_v1';
   const STORAGE_KEY_PLAYER = 'block_blast_player_name_v1';
   const STORAGE_KEY_LAST_SEED = 'block_blast_last_seed_v1';
   const STORAGE_KEY_OWNED = 'block_blast_owned_seeds_v1';
@@ -71,6 +73,18 @@
     return clean;
   };
 
+  LeaderboardService.prototype.ensurePlayerName = function () {
+    const existing = this.getPlayerName();
+    if (existing) return existing;
+    const base =
+      BlockBlast.i18n && typeof BlockBlast.i18n.pickRandomSampleName === 'function'
+        ? BlockBlast.i18n.pickRandomSampleName()
+        : 'Player';
+    const tag = String(10 + Math.floor(Math.random() * 90));
+    const generated = BlockBlast.AntiCheat.sanitizePlayerName(base + tag);
+    return this.setPlayerName(generated);
+  };
+
   LeaderboardService.prototype.getLastSeed = function () {
     try {
       return BlockBlast.AntiCheat.normalizeSeedCode(localStorage.getItem(STORAGE_KEY_LAST_SEED) || '');
@@ -96,6 +110,203 @@
       map[clean] = true;
       localStorage.setItem(STORAGE_KEY_OWNED, JSON.stringify(map));
     } catch (e) {}
+  };
+
+  LeaderboardService.prototype.getJoinedRooms = function () {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_JOINED_ROOMS);
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter(function (r) { return r && r.seed; })
+        .sort(function (a, b) { return (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0); });
+    } catch (e) {
+      return [];
+    }
+  };
+
+  LeaderboardService.prototype.recordJoinedRoom = function (seed, meta) {
+    const clean = BlockBlast.AntiCheat.normalizeSeedCode(seed);
+    if (!clean || clean.length < 3) return;
+    try {
+      const list = this.getJoinedRooms();
+      const idx = list.findIndex(function (r) { return r.seed === clean; });
+      const prev = idx >= 0 ? list[idx] : { seed: clean, joinedAt: Date.now() };
+      const next = {
+        seed: clean,
+        joinedAt: prev.joinedAt || Date.now(),
+        lastPlayedAt: Date.now(),
+        leader: (meta && meta.leader) || prev.leader || '',
+        playerCount: meta && typeof meta.playerCount === 'number' ? meta.playerCount : prev.playerCount || 0,
+      };
+      if (idx >= 0) list[idx] = next;
+      else list.unshift(next);
+      localStorage.setItem(STORAGE_KEY_JOINED_ROOMS, JSON.stringify(list.slice(0, 24)));
+    } catch (e) {}
+  };
+
+  LeaderboardService.prototype.leaveJoinedRoom = function (seed) {
+    const clean = BlockBlast.AntiCheat.normalizeSeedCode(seed);
+    if (!clean) return;
+    try {
+      const list = this.getJoinedRooms().filter(function (r) { return r.seed !== clean; });
+      localStorage.setItem(STORAGE_KEY_JOINED_ROOMS, JSON.stringify(list));
+    } catch (e) {}
+  };
+
+  LeaderboardService.prototype.canPlayerKick = function (seed, playerName, room) {
+    const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed);
+    const name = BlockBlast.AntiCheat.sanitizePlayerName(playerName || this.getPlayerName() || '');
+    const r = room || this.getLocalRoom(norm);
+    const roomLeader = r.leader || '';
+    if (roomLeader && roomLeader.toLowerCase() === name.toLowerCase()) return true;
+    if (!roomLeader && this.isSeedCreatedLocally(norm)) return true;
+    return false;
+  };
+
+  LeaderboardService.prototype.isPlayerKicked = function (playerName, kickedMap) {
+    if (!kickedMap || !playerName) return false;
+    const key =
+      this.cloudProvider && typeof this.cloudProvider.safeDocId === 'function'
+        ? this.cloudProvider.safeDocId(playerName)
+        : String(playerName).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    return !!kickedMap[key];
+  };
+
+  LeaderboardService.prototype.kickPlayer = function (seed, targetName, leaderName) {
+    const self = this;
+    const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed);
+    const leader = BlockBlast.AntiCheat.sanitizePlayerName(leaderName || this.getPlayerName() || 'Oyuncu');
+    const target = BlockBlast.AntiCheat.sanitizePlayerName(targetName);
+    const localRoom = this.getLocalRoom(norm);
+
+    if (this.cloudProvider && typeof this.cloudProvider.kickPlayer === 'function') {
+      return this.cloudProvider.kickPlayer(norm, target, leader).then(
+        function (res) {
+          if (!res || !res.ok) return res || { ok: false, rejected: true };
+          self.onlineMode = 'cloud';
+          const entries = asEntryArray(res.entries);
+          const room = {
+            leader: res.leader || localRoom.leader || leader,
+            resetEpoch: Math.max(localRoom.resetEpoch, Number(res.resetEpoch) || 1),
+            entries: entries,
+          };
+          self._saveLocalRoom(norm, room);
+          return { ok: true, leader: room.leader, resetEpoch: room.resetEpoch, entries: entries, kickedMap: res.kickedMap || {}, source: 'cloud' };
+        },
+        function () {
+          const filtered = localRoom.entries.filter(function (e) {
+            return e.playerName && e.playerName.toLowerCase() !== target.toLowerCase();
+          });
+          self._saveLocalRoom(norm, { leader: localRoom.leader || leader, resetEpoch: localRoom.resetEpoch, entries: filtered });
+          return { ok: true, leader: localRoom.leader || leader, resetEpoch: localRoom.resetEpoch, entries: filtered, source: 'local' };
+        }
+      );
+    }
+
+    const filtered = localRoom.entries.filter(function (e) {
+      return e.playerName && e.playerName.toLowerCase() !== target.toLowerCase();
+    });
+    this._saveLocalRoom(norm, { leader: localRoom.leader || leader, resetEpoch: localRoom.resetEpoch, entries: filtered });
+    return Promise.resolve({ ok: true, leader: localRoom.leader || leader, resetEpoch: localRoom.resetEpoch, entries: filtered, source: 'local' });
+  };
+
+  /* ---- Global Classic & Adventure Leaderboards ---- */
+
+  LeaderboardService.prototype._loadLocalGlobal = function () {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_GLOBAL_LB);
+      return raw ? JSON.parse(raw) : { classic: [], adventure: [] };
+    } catch (e) {
+      return { classic: [], adventure: [] };
+    }
+  };
+
+  LeaderboardService.prototype._saveLocalGlobal = function (mode, entries) {
+    try {
+      const all = this._loadLocalGlobal();
+      all[mode] = asEntryArray(entries).slice(0, 30);
+      localStorage.setItem(STORAGE_KEY_GLOBAL_LB, JSON.stringify(all));
+    } catch (e) {}
+  };
+
+  function mergeGlobalEntries(mode, existing, incoming) {
+    const byPlayer = Object.create(null);
+    const all = (existing || []).concat(incoming || []);
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      if (!e || !e.playerName) continue;
+      const key = e.playerName.toLowerCase();
+      const prev = byPlayer[key];
+      const better =
+        !prev ||
+        (mode === 'adventure'
+          ? (e.levelReached || 1) > (prev.levelReached || 1) ||
+            ((e.levelReached || 1) === (prev.levelReached || 1) && (e.score || 0) > (prev.score || 0))
+          : (e.score || 0) > (prev.score || 0));
+      if (better) byPlayer[key] = e;
+    }
+    return Object.keys(byPlayer)
+      .map(function (k) { return byPlayer[k]; })
+      .sort(function (a, b) {
+        if (mode === 'adventure' && (b.levelReached || 1) !== (a.levelReached || 1)) {
+          return (b.levelReached || 1) - (a.levelReached || 1);
+        }
+        if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+        return (b.maxCombo || 0) - (a.maxCombo || 0);
+      })
+      .slice(0, 30);
+  }
+
+  LeaderboardService.prototype.fetchGlobalBoard = function (mode) {
+    const self = this;
+    const m = mode === 'adventure' ? 'adventure' : 'classic';
+    const localEntries = asEntryArray(this._loadLocalGlobal()[m]);
+
+    if (this.cloudProvider && typeof this.cloudProvider.fetchGlobalBoard === 'function') {
+      return this.cloudProvider.fetchGlobalBoard(m).then(
+        function (remote) {
+          self.onlineMode = 'cloud';
+          const merged = mergeGlobalEntries(m, localEntries, asEntryArray(remote && remote.entries));
+          self._saveLocalGlobal(m, merged);
+          return { ok: true, entries: merged, source: 'cloud' };
+        },
+        function () {
+          return { ok: true, entries: localEntries, source: 'local' };
+        }
+      );
+    }
+    return Promise.resolve({ ok: true, entries: localEntries, source: 'local' });
+  };
+
+  LeaderboardService.prototype.submitGlobalRun = function (entry) {
+    const self = this;
+    const check = BlockBlast.AntiCheat.verifyGlobalSubmission(entry);
+    if (!check.ok) {
+      return Promise.resolve({ ok: false, rejected: true, reason: check.reason });
+    }
+    const m = entry.mode === 'adventure' ? 'adventure' : 'classic';
+    const localEntries = asEntryArray(this._loadLocalGlobal()[m]);
+    const updatedLocal = mergeGlobalEntries(m, localEntries, [entry]);
+    this._saveLocalGlobal(m, updatedLocal);
+
+    if (this.cloudProvider && typeof this.cloudProvider.submitGlobalRun === 'function') {
+      return this.cloudProvider.submitGlobalRun(entry).then(
+        function (res) {
+          if (res && res.rejected) {
+            return { ok: false, rejected: true, reason: res.reason };
+          }
+          self.onlineMode = 'cloud';
+          const merged = mergeGlobalEntries(m, updatedLocal, asEntryArray(res && res.entries));
+          self._saveLocalGlobal(m, merged);
+          return { ok: true, entries: merged, source: 'cloud' };
+        },
+        function () {
+          return { ok: true, entries: updatedLocal, source: 'local' };
+        }
+      );
+    }
+    return Promise.resolve({ ok: true, entries: updatedLocal, source: 'local' });
   };
 
   LeaderboardService.prototype.isSeedCreatedLocally = function (seed) {
@@ -177,14 +388,18 @@
           self.onlineMode = 'cloud';
           const remoteEpoch = Math.max(1, (remote && remote.resetEpoch) || 1);
           const remoteEntries = asEntryArray(remote && remote.entries);
-          const merged = remoteEpoch > localRoom.resetEpoch ? sortEntries(remoteEntries) : mergeEntries(localRoom.entries, remoteEntries);
+          const kickedMap = (remote && remote.kickedMap) || {};
+          const filteredLocal = localRoom.entries.filter(function (e) {
+            return e && e.playerName && !self.isPlayerKicked(e.playerName, kickedMap);
+          });
+          const merged = remoteEpoch > localRoom.resetEpoch ? sortEntries(remoteEntries) : mergeEntries(filteredLocal, remoteEntries);
           const room = {
             leader: (remote && remote.leader) || localRoom.leader || '',
             resetEpoch: Math.max(localRoom.resetEpoch, remoteEpoch),
             entries: merged,
           };
           self._saveLocalRoom(norm, room);
-          return { ok: true, entries: room.entries, leader: room.leader, resetEpoch: room.resetEpoch, source: 'cloud' };
+          return { ok: true, entries: room.entries, leader: room.leader, resetEpoch: room.resetEpoch, kickedMap: kickedMap, source: 'cloud' };
         },
         function () {
           self.onlineMode = 'local';

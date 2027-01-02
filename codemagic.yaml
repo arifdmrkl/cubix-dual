@@ -25,7 +25,7 @@ workflows:
           # Xcode 27+ requires iOS deployment target >= 15.0 (Capacitor 6 defaults to 13.0)
           sed -i '' -E "s/platform :ios, ['\"]([89]|1[0-4])\.[0-9]['\"]/platform :ios, '15.0'/g" ios/App/Podfile
           sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = "?([89]|1[0-4])\.[0-9]"?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
-          cd ios/App && pod install && cd ../..
+          cd ios/App && pod install --repo-update && cd ../..
           sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = "?([89]|1[0-4])\.[0-9]"?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/Pods/Pods.xcodeproj/project.pbxproj
           find ios/App/Pods -name "*.xcconfig" -exec sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = ([89]|1[0-4])\.[0-9]/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g' {} +
       - name: Inject App Store Icon, Splash, Privacy Manifest & Portrait-only Info.plist
@@ -55,6 +55,32 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.0.0" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUM" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUM" "$PLIST"
+
+          # Google AdMob iOS SDK Configuration (App ID + Apple ATT + SKAdNetworkItems)
+          /usr/libexec/PlistBuddy -c 'Delete :GADApplicationIdentifier' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :GADApplicationIdentifier string ca-app-pub-1664884713606271~7763684067' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Delete :NSUserTrackingUsageDescription' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :NSUserTrackingUsageDescription string Size daha uygun reklamlar göstermek ve Cubix Dual oyununu ücretsiz tutmak için izin istiyoruz.' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Delete :SKAdNetworkItems' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :SKAdNetworkItems array' "$PLIST"
+          IDX=0
+          for SID in \
+            cstr6suwn9.skadnetwork 4fzdc2evr5.skadnetwork 2fnua5tdw4.skadnetwork ydx93a7ass.skadnetwork \
+            p78axxw29g.skadnetwork v72qych5uu.skadnetwork ludvb6z3bs.skadnetwork cp8zw746q7.skadnetwork \
+            3sh42y64q3.skadnetwork c6k4g5qg8m.skadnetwork s39g8k73mm.skadnetwork 3qy4746246.skadnetwork \
+            hs6bdukanm.skadnetwork mlmmfzh3r3.skadnetwork v4nxqhlyqp.skadnetwork wzmmz9fp6w.skadnetwork \
+            su67r6k2v3.skadnetwork yclnxrl5pm.skadnetwork t38b2kh725.skadnetwork 7ug5zh24hu.skadnetwork \
+            gta9lk7p23.skadnetwork vutu7akeur.skadnetwork y5ghdn5j9k.skadnetwork v9wttpbfk9.skadnetwork \
+            n38lu8286q.skadnetwork 47vhws6wlr.skadnetwork kbd757ywx3.skadnetwork 9t245vhmpl.skadnetwork \
+            a2p9lx4jpn.skadnetwork 22mmun2rn5.skadnetwork 44jx6755aq.skadnetwork k674qkevps.skadnetwork \
+            4468km3ulz.skadnetwork 2u9pt9hc89.skadnetwork 8s468mfl3y.skadnetwork klf5c3l5u5.skadnetwork \
+            ppxm28t8ap.skadnetwork kbmxgpxpgc.skadnetwork uw77j35x4d.skadnetwork 578prtvx9j.skadnetwork \
+            4dzt52r2t5.skadnetwork tl55sbb4fm.skadnetwork e5fvkxwrpn.skadnetwork 8c4e2ghe7u.skadnetwork \
+            3rd42ekr43.skadnetwork 97r2b46745.skadnetwork 3qcr597p9d.skadnetwork; do
+            /usr/libexec/PlistBuddy -c "Add :SKAdNetworkItems:$IDX dict" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :SKAdNetworkItems:$IDX:SKAdNetworkIdentifier string $SID" "$PLIST"
+            IDX=$((IDX + 1))
+          done
 
           # Adopt UIScene lifecycle (required by iOS 27+ when built with Xcode 27+)
           /usr/libexec/PlistBuddy -c 'Delete :UIMainStoryboardFile' "$PLIST" 2>/dev/null || true

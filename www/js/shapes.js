@@ -168,21 +168,21 @@
    * Piece templates with spawn weights and difficulty tier.
    */
   const RAW_SHAPES = [
-    // Singles & lines (1x1 dot kept rare so gameplay stays strategic)
-    { id: 'dot', weight: 0.4, tier: 1, matrix: [[1]] },
-    { id: 'h2', weight: 6, tier: 1, matrix: [[1, 1]] },
-    { id: 'v2', weight: 6, tier: 1, matrix: [[1], [1]] },
-    { id: 'h3', weight: 7, tier: 1, matrix: [[1, 1, 1]] },
-    { id: 'v3', weight: 7, tier: 1, matrix: [[1], [1], [1]] },
-    { id: 'h4', weight: 5, tier: 2, matrix: [[1, 1, 1, 1]] },
-    { id: 'v4', weight: 5, tier: 2, matrix: [[1], [1], [1], [1]] },
-    { id: 'h5', weight: 3, tier: 3, matrix: [[1, 1, 1, 1, 1]] },
-    { id: 'v5', weight: 3, tier: 3, matrix: [[1], [1], [1], [1], [1]] },
+    // Singles & lines (small crutches reduced; longer tactical bars boosted)
+    { id: 'dot', weight: 0.18, tier: 1, matrix: [[1]] },
+    { id: 'h2', weight: 3.4, tier: 1, matrix: [[1, 1]] },
+    { id: 'v2', weight: 3.4, tier: 1, matrix: [[1], [1]] },
+    { id: 'h3', weight: 4.8, tier: 1, matrix: [[1, 1, 1]] },
+    { id: 'v3', weight: 4.8, tier: 1, matrix: [[1], [1], [1]] },
+    { id: 'h4', weight: 6.2, tier: 2, matrix: [[1, 1, 1, 1]] },
+    { id: 'v4', weight: 6.2, tier: 2, matrix: [[1], [1], [1], [1]] },
+    { id: 'h5', weight: 4.2, tier: 3, matrix: [[1, 1, 1, 1, 1]] },
+    { id: 'v5', weight: 4.2, tier: 3, matrix: [[1], [1], [1], [1], [1]] },
 
-    // Squares & rectangles
+    // Squares & bold rectangles
     {
       id: 'sq2',
-      weight: 8,
+      weight: 6.4,
       tier: 1,
       matrix: [
         [1, 1],
@@ -191,7 +191,7 @@
     },
     {
       id: 'rect2x3',
-      weight: 4,
+      weight: 5.4,
       tier: 2,
       matrix: [
         [1, 1, 1],
@@ -200,7 +200,7 @@
     },
     {
       id: 'rect3x2',
-      weight: 4,
+      weight: 5.4,
       tier: 2,
       matrix: [
         [1, 1],
@@ -210,7 +210,7 @@
     },
     {
       id: 'sq3',
-      weight: 3,
+      weight: 4.6,
       tier: 3,
       matrix: [
         [1, 1, 1],
@@ -219,45 +219,45 @@
       ],
     },
 
-    // Small 2x2 corners (3 cells — balanced so they don't dominate trays)
-    { id: 'c2_tl', weight: 2.0, tier: 1, matrix: [[1, 1], [1, 0]] },
-    { id: 'c2_tr', weight: 2.0, tier: 1, matrix: [[1, 1], [0, 1]] },
-    { id: 'c2_bl', weight: 2.0, tier: 1, matrix: [[1, 0], [1, 1]] },
-    { id: 'c2_br', weight: 2.0, tier: 1, matrix: [[0, 1], [1, 1]] },
+    // Small 2x2 corners (kept controlled so trays stay crisp and tactical)
+    { id: 'c2_tl', weight: 1.4, tier: 1, matrix: [[1, 1], [1, 0]] },
+    { id: 'c2_tr', weight: 1.4, tier: 1, matrix: [[1, 1], [0, 1]] },
+    { id: 'c2_bl', weight: 1.4, tier: 1, matrix: [[1, 0], [1, 1]] },
+    { id: 'c2_br', weight: 1.4, tier: 1, matrix: [[0, 1], [1, 1]] },
 
     // Classic Tetromino L & J
-    { id: 'l_1', weight: 4, tier: 2, matrix: [[1, 0], [1, 0], [1, 1]] },
-    { id: 'l_2', weight: 4, tier: 2, matrix: [[0, 1], [0, 1], [1, 1]] },
-    { id: 'l_3', weight: 4, tier: 2, matrix: [[1, 1], [1, 0], [1, 0]] },
-    { id: 'l_4', weight: 4, tier: 2, matrix: [[1, 1], [0, 1], [0, 1]] },
-    { id: 'l_5', weight: 4, tier: 2, matrix: [[1, 1, 1], [1, 0, 0]] },
-    { id: 'l_6', weight: 4, tier: 2, matrix: [[1, 1, 1], [0, 0, 1]] },
-    { id: 'l_7', weight: 4, tier: 2, matrix: [[1, 0, 0], [1, 1, 1]] },
-    { id: 'l_8', weight: 4, tier: 2, matrix: [[0, 0, 1], [1, 1, 1]] },
+    { id: 'l_1', weight: 4.8, tier: 2, matrix: [[1, 0], [1, 0], [1, 1]] },
+    { id: 'l_2', weight: 4.8, tier: 2, matrix: [[0, 1], [0, 1], [1, 1]] },
+    { id: 'l_3', weight: 4.8, tier: 2, matrix: [[1, 1], [1, 0], [1, 0]] },
+    { id: 'l_4', weight: 4.8, tier: 2, matrix: [[1, 1], [0, 1], [0, 1]] },
+    { id: 'l_5', weight: 4.8, tier: 2, matrix: [[1, 1, 1], [1, 0, 0]] },
+    { id: 'l_6', weight: 4.8, tier: 2, matrix: [[1, 1, 1], [0, 0, 1]] },
+    { id: 'l_7', weight: 4.8, tier: 2, matrix: [[1, 0, 0], [1, 1, 1]] },
+    { id: 'l_8', weight: 4.8, tier: 2, matrix: [[0, 0, 1], [1, 1, 1]] },
 
-    // Large 3x3 corners (5 cells)
-    { id: 'bigL_1', weight: 3, tier: 3, matrix: [[1, 0, 0], [1, 0, 0], [1, 1, 1]] },
-    { id: 'bigL_2', weight: 3, tier: 3, matrix: [[0, 0, 1], [0, 0, 1], [1, 1, 1]] },
-    { id: 'bigL_3', weight: 3, tier: 3, matrix: [[1, 1, 1], [1, 0, 0], [1, 0, 0]] },
-    { id: 'bigL_4', weight: 3, tier: 3, matrix: [[1, 1, 1], [0, 0, 1], [0, 0, 1]] },
+    // Large 3x3 corners (5 cells — high strategic value)
+    { id: 'bigL_1', weight: 4.2, tier: 3, matrix: [[1, 0, 0], [1, 0, 0], [1, 1, 1]] },
+    { id: 'bigL_2', weight: 4.2, tier: 3, matrix: [[0, 0, 1], [0, 0, 1], [1, 1, 1]] },
+    { id: 'bigL_3', weight: 4.2, tier: 3, matrix: [[1, 1, 1], [1, 0, 0], [1, 0, 0]] },
+    { id: 'bigL_4', weight: 4.2, tier: 3, matrix: [[1, 1, 1], [0, 0, 1], [0, 0, 1]] },
 
     // T-shapes
-    { id: 't_down', weight: 4, tier: 2, matrix: [[1, 1, 1], [0, 1, 0]] },
-    { id: 't_up', weight: 4, tier: 2, matrix: [[0, 1, 0], [1, 1, 1]] },
-    { id: 't_right', weight: 4, tier: 2, matrix: [[1, 0], [1, 1], [1, 0]] },
-    { id: 't_left', weight: 4, tier: 2, matrix: [[0, 1], [1, 1], [0, 1]] },
+    { id: 't_down', weight: 4.6, tier: 2, matrix: [[1, 1, 1], [0, 1, 0]] },
+    { id: 't_up', weight: 4.6, tier: 2, matrix: [[0, 1, 0], [1, 1, 1]] },
+    { id: 't_right', weight: 4.6, tier: 2, matrix: [[1, 0], [1, 1], [1, 0]] },
+    { id: 't_left', weight: 4.6, tier: 2, matrix: [[0, 1], [1, 1], [0, 1]] },
 
     // S / Z zigzags
-    { id: 's_h', weight: 3, tier: 2, matrix: [[0, 1, 1], [1, 1, 0]] },
-    { id: 'z_h', weight: 3, tier: 2, matrix: [[1, 1, 0], [0, 1, 1]] },
-    { id: 's_v', weight: 3, tier: 2, matrix: [[1, 0], [1, 1], [0, 1]] },
-    { id: 'z_v', weight: 3, tier: 2, matrix: [[0, 1], [1, 1], [1, 0]] },
+    { id: 's_h', weight: 3.8, tier: 2, matrix: [[0, 1, 1], [1, 1, 0]] },
+    { id: 'z_h', weight: 3.8, tier: 2, matrix: [[1, 1, 0], [0, 1, 1]] },
+    { id: 's_v', weight: 3.8, tier: 2, matrix: [[1, 0], [1, 1], [0, 1]] },
+    { id: 'z_v', weight: 3.8, tier: 2, matrix: [[0, 1], [1, 1], [1, 0]] },
 
-    // Diagonals (3-cell diagonals kept very rare)
-    { id: 'diag2_a', weight: 1.2, tier: 2, matrix: [[1, 0], [0, 1]] },
-    { id: 'diag2_b', weight: 1.2, tier: 2, matrix: [[0, 1], [1, 0]] },
-    { id: 'diag3_a', weight: 0.22, tier: 3, matrix: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
-    { id: 'diag3_b', weight: 0.22, tier: 3, matrix: [[0, 0, 1], [0, 1, 0], [1, 0, 0]] },
+    // Diagonals (kept rare)
+    { id: 'diag2_a', weight: 0.9, tier: 2, matrix: [[1, 0], [0, 1]] },
+    { id: 'diag2_b', weight: 0.9, tier: 2, matrix: [[0, 1], [1, 0]] },
+    { id: 'diag3_a', weight: 0.16, tier: 3, matrix: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
+    { id: 'diag3_b', weight: 0.16, tier: 3, matrix: [[0, 0, 1], [0, 1, 0], [1, 0, 0]] },
   ];
 
   // Precompute cell coordinates, bounding dimensions, and adjacency flags

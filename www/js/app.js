@@ -9,6 +9,8 @@
     this.currentScreen = 'home';
 
     // Home Menu elements
+    this.homeHeaderCanvas = document.getElementById('home-header-canvas');
+    this.btnHomeGlobalLb = document.getElementById('btn-home-global-lb');
     this.btnHomeLangTr = document.getElementById('btn-home-lang-tr');
     this.btnHomeLangEn = document.getElementById('btn-home-lang-en');
     this.homeLogoCanvas = document.getElementById('home-logo-canvas');
@@ -53,21 +55,34 @@
     this.comboTextEl = document.getElementById('combo-text');
     this.comboDotsEl = document.getElementById('combo-dots');
 
-    // Combo x4 Joker elements
+    // Rewarded Ad Joker elements
     this.btnJoker = document.getElementById('btn-joker');
+    this.jokerIconEl = document.getElementById('joker-icon');
     this.jokerBtnLabel = document.getElementById('joker-btn-label');
     this.jokerCountBadge = document.getElementById('joker-count-badge');
     this.jokerModal = document.getElementById('modal-joker');
+    this.jokerSheetCard = document.getElementById('joker-sheet-card');
+    this.jokerSheetHandle = document.getElementById('joker-sheet-handle');
     this.btnJokerPeek = document.getElementById('btn-joker-peek');
     this.btnJokerClose = document.getElementById('btn-joker-close');
     this.btnJokerCancel = document.getElementById('btn-joker-cancel');
     this.jokerTrayGrid = document.getElementById('joker-tray-grid');
     this.jokerOptionsGrid = document.getElementById('joker-options-grid');
     this.selectedJokerTraySlot = -1;
+    this.jokerCollapsed = false;
+    this.jokerAdBusy = false;
+    this.jokerSlide = { active: false, pointerId: null, startY: 0, startOffset: 0, lastY: 0, startTime: 0, currentOffset: 0 };
 
-    // Friends / Seed Lobby & Leaderboard modal
+    // Friends / Seed Lobby, Rooms & Leaderboard modal
     this.friendsModal = document.getElementById('modal-friends');
     this.btnFriendsClose = document.getElementById('btn-friends-close');
+    this.tabFriendsActive = document.getElementById('tab-friends-active');
+    this.tabFriendsRooms = document.getElementById('tab-friends-rooms');
+    this.roomsCountBadge = document.getElementById('rooms-count-badge');
+    this.panelFriendsActive = document.getElementById('panel-friends-active');
+    this.panelFriendsRooms = document.getElementById('panel-friends-rooms');
+    this.roomsList = document.getElementById('rooms-list');
+    this.btnRoomsCreate = document.getElementById('btn-rooms-create');
     this.inputPlayerName = document.getElementById('input-player-name');
     this.inputSeedCode = document.getElementById('input-seed-code');
     this.btnGenSeed = document.getElementById('btn-gen-seed');
@@ -81,6 +96,27 @@
     this.inputShareCode = document.getElementById('input-share-code');
     this.btnImportCode = document.getElementById('btn-import-code');
     this.friendsFeedback = document.getElementById('friends-feedback');
+
+    // Global Classic & Adventure Leaderboard modal
+    this.globalLbModal = document.getElementById('modal-global-lb');
+    this.btnGlobalClose = document.getElementById('btn-global-close');
+    this.tabGlobalClassic = document.getElementById('tab-global-classic');
+    this.tabGlobalAdventure = document.getElementById('tab-global-adventure');
+    this.inputGlobalName = document.getElementById('input-global-name');
+    this.btnGlobalSync = document.getElementById('btn-global-sync');
+    this.globalListLabel = document.getElementById('global-list-label');
+    this.globalStatusPill = document.getElementById('global-status-pill');
+    this.btnGlobalRefresh = document.getElementById('btn-global-refresh');
+    this.globalLbList = document.getElementById('global-lb-list');
+    this.globalFeedback = document.getElementById('global-feedback');
+
+    // Warning Confirmation Pop-Up modal
+    this.confirmModal = document.getElementById('modal-confirm');
+    this.confirmIcon = document.getElementById('confirm-icon');
+    this.confirmTitle = document.getElementById('confirm-title');
+    this.confirmMessage = document.getElementById('confirm-message');
+    this.btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+    this.btnConfirmOk = document.getElementById('btn-confirm-ok');
 
     // Level Complete modal
     this.levelCompleteModal = document.getElementById('modal-level-complete');
@@ -134,18 +170,28 @@
     this.sprites = new BlockBlast.SpriteCache();
     this.particles = new BlockBlast.ParticleSystem();
     this.renderer = new BlockBlast.GameRenderer(this.canvas, this.engine, this.particles, this.sprites);
+    this.ads = typeof BlockBlast.AdManager === 'function' ? new BlockBlast.AdManager() : null;
 
     this.displayedScore = 0;
+    this.lastGlobalSyncAt = 0;
     this.lastTime = 0;
     this.modalTimer = null;
     this.rafId = null;
+    this.headerRafId = null;
+    this.headerLastTime = 0;
+    this.headerBlocks = [];
+    this.headerWidth = 0;
+    this.headerHeight = 0;
+    this.friendsTab = 'active';
+    this.globalLbMode = 'classic';
+    this.lastGlobalEntries = [];
+    this.lastGlobalSource = 'local';
+    this.confirmCallback = null;
     this.lastSeededSubmission = null;
     this.seedInputDebounce = null;
     this.lbPollInterval = null;
     this.namePhInterval = null;
-    this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], fetchedFromRemote: false };
-    this.resetConfirmArmed = false;
-    this.resetConfirmTimer = null;
+    this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], kickedMap: {}, fetchedFromRemote: false };
 
     this.drag = {
       active: false,
@@ -190,9 +236,14 @@
     this._syncHUD(true);
     this._syncSettingsUI();
     if (!this.friendsModal.classList.contains('hidden')) {
-      this._renderLeaderboardList(this.lastFetchedRoom.entries || [], this.leaderboard.onlineMode || 'local');
+      this._renderLeaderboardList(this.lastFetchedRoom.entries || [], this.leaderboard.onlineMode || 'local', this.lastFetchedRoom);
       this._syncLeaderBar(this.inputSeedCode.value, this.lastFetchedRoom);
       this._syncStartSeededButton(this.inputSeedCode.value, this.lastFetchedRoom.resetEpoch);
+      if (this.friendsTab === 'rooms') this._renderRoomsList();
+    }
+    if (!this.globalLbModal.classList.contains('hidden')) {
+      this._setGlobalTab(this.globalLbMode, false);
+      this._renderGlobalLeaderboard(this.lastGlobalEntries, this.lastGlobalSource);
     }
   };
 
@@ -208,6 +259,8 @@
     BlockBlast.i18n.setLang(BlockBlast.i18n.getLang());
     this.sound.setBlockStyle(this.sprites.style);
     this._initNativeCapacitor();
+    this.leaderboard.ensurePlayerName();
+    if (this.ads) this.ads.init();
     this._syncLangButtons();
     this._buildStylePickers();
     this._renderHomeLogo();
@@ -215,6 +268,16 @@
     this._syncSettingsUI();
     this._bindEvents();
     this._registerServiceWorker();
+    // Seed joined-rooms history from last active seed on first run
+    const existingSeed = this.leaderboard.getLastSeed();
+    if (existingSeed && this.leaderboard.getJoinedRooms().length === 0) {
+      const localMeta = this.leaderboard.getLocalRoom(existingSeed);
+      this.leaderboard.recordJoinedRoom(existingSeed, {
+        leader: localMeta.leader || '',
+        playerCount: (localMeta.entries || []).length,
+      });
+    }
+    this._initHomeHeaderMarquee();
     this._showHome(false);
 
     // Check URL invite parameter (?seed=ABCD-1234) and open Friends modal automatically!
@@ -296,7 +359,9 @@
     this.sound.playPlace(1, 3);
     this._syncStylePickerUI();
     this._renderHomeLogo();
-    if (this.currentScreen === 'game') {
+    if (this.currentScreen === 'home') {
+      this._drawHomeHeaderFrame(0);
+    } else if (this.currentScreen === 'game') {
       this._requestRender();
     }
   };
@@ -355,11 +420,178 @@
     this.homeFriendsSeed.textContent = lastSeed ? '⚡ ' + lastSeed : this._t('mode_friends_badge');
   };
 
+  /* ==================== MAIN MENU HEADER SCROLLING BLOCKS ==================== */
+
+  App.prototype._initHomeHeaderMarquee = function () {
+    const marqueePool = BlockBlast.SHAPES.filter(function (s) {
+      return s.cellCount >= 2 && s.cellCount <= 4 && s.id.indexOf('diag') !== 0;
+    });
+    this._marqueeShapes = marqueePool.length > 0 ? marqueePool : BlockBlast.SHAPES;
+    this.headerBlocks = [];
+  };
+
+  App.prototype._spawnHomeHeaderBlocks = function (width, height) {
+    const shapes = this._marqueeShapes || BlockBlast.SHAPES;
+    const colors = BlockBlast.COLOR_IDS;
+    const lanes = [
+      { yFrac: 0.14, cellSize: 18, speed: 24, alpha: 0.30 },
+      { yFrac: 0.44, cellSize: 22, speed: 34, alpha: 0.40 },
+      { yFrac: 0.74, cellSize: 19, speed: 28, alpha: 0.34 },
+    ];
+    const blocks = [];
+    const span = Math.max(width + 260, 560);
+    let shapeCursor = 0;
+    let colorCursor = 0;
+
+    for (let l = 0; l < lanes.length; l++) {
+      const lane = lanes[l];
+      const spacing = Math.max(118, Math.round(lane.cellSize * 5.6));
+      const count = Math.max(4, Math.ceil(span / spacing));
+      const step = span / count;
+      for (let i = 0; i < count; i++) {
+        const shape = shapes[(shapeCursor * 3 + l * 2) % shapes.length];
+        const colorId = colors[(colorCursor + l * 2) % colors.length];
+        shapeCursor++;
+        colorCursor++;
+        const jitterX = ((i * 37 + l * 23) % 26) - 13;
+        const baseY = Math.round(height * lane.yFrac - (shape.rows * lane.cellSize) / 2);
+        blocks.push({
+          lane: l,
+          shape: shape,
+          colorId: colorId,
+          cellSize: lane.cellSize,
+          speed: lane.speed,
+          alpha: lane.alpha,
+          x: i * step + l * 46 + jitterX,
+          y: Math.max(6, Math.min(height - shape.rows * lane.cellSize - 4, baseY)),
+          phase: (i * 0.9 + l * 1.7) % (Math.PI * 2),
+        });
+      }
+    }
+    this.headerBlocks = blocks;
+  };
+
+  App.prototype._resizeHomeHeaderCanvas = function () {
+    if (!this.homeHeaderCanvas || !this.screenHome) return;
+    const homeRect = this.screenHome.getBoundingClientRect();
+    const w = Math.max(320, Math.round(homeRect.width || window.innerWidth || 390));
+    let targetH = 248;
+    if (this.btnPlayClassic) {
+      const classicRect = this.btnPlayClassic.getBoundingClientRect();
+      if (classicRect.top > homeRect.top + 80) {
+        targetH = Math.round(classicRect.top - homeRect.top + 10);
+      }
+    }
+    targetH = Math.max(180, Math.min(360, targetH));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.homeHeaderCanvas.style.height = targetH + 'px';
+    if (
+      this.headerWidth !== w ||
+      this.headerHeight !== targetH ||
+      this.homeHeaderCanvas.width !== Math.round(w * dpr)
+    ) {
+      this.headerWidth = w;
+      this.headerHeight = targetH;
+      this.homeHeaderCanvas.width = Math.round(w * dpr);
+      this.homeHeaderCanvas.height = Math.round(targetH * dpr);
+      this._spawnHomeHeaderBlocks(w, targetH);
+    }
+  };
+
+  App.prototype._startHomeHeaderLoop = function () {
+    if (!this.homeHeaderCanvas || this.currentScreen !== 'home') return;
+    this._stopHomeHeaderLoop();
+    const self = this;
+    requestAnimationFrame(function () {
+      if (self.currentScreen !== 'home') return;
+      self._resizeHomeHeaderCanvas();
+      self.headerLastTime = performance.now();
+      const tick = function (now) {
+        self.headerRafId = null;
+        if (self.currentScreen !== 'home' || document.hidden) return;
+        const dt = Math.min(0.05, Math.max(0.001, (now - self.headerLastTime) / 1000));
+        self.headerLastTime = now;
+        self._drawHomeHeaderFrame(dt);
+        self.headerRafId = requestAnimationFrame(tick);
+      };
+      self._drawHomeHeaderFrame(0);
+      self.headerRafId = requestAnimationFrame(tick);
+    });
+  };
+
+  App.prototype._stopHomeHeaderLoop = function () {
+    if (this.headerRafId !== null) {
+      cancelAnimationFrame(this.headerRafId);
+      this.headerRafId = null;
+    }
+  };
+
+  App.prototype._drawHomeHeaderFrame = function (dt) {
+    if (!this.homeHeaderCanvas || !this.headerWidth || !this.headerHeight) return;
+    const ctx = this.homeHeaderCanvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.sprites.setDpr(dpr);
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, this.headerWidth, this.headerHeight);
+
+    const blocks = this.headerBlocks;
+    const shapes = this._marqueeShapes || BlockBlast.SHAPES;
+    const colors = BlockBlast.COLOR_IDS;
+
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      b.x -= b.speed * dt;
+      b.phase += dt * 1.1;
+
+      const shapeW = b.shape.cols * b.cellSize;
+      if (b.x + shapeW < -24) {
+        let rightmost = this.headerWidth + 16;
+        for (let k = 0; k < blocks.length; k++) {
+          if (blocks[k].lane === b.lane) {
+            const edge = blocks[k].x + blocks[k].shape.cols * blocks[k].cellSize;
+            if (edge > rightmost) rightmost = edge;
+          }
+        }
+        b.x = rightmost + Math.max(46, Math.round(b.cellSize * 2.5));
+        b.shape = shapes[(Math.floor(Math.random() * shapes.length)) % shapes.length];
+        b.colorId = colors[(Math.floor(Math.random() * colors.length)) % colors.length];
+      }
+
+      if (b.x > this.headerWidth + 20) continue;
+
+      const bobY = Math.sin(b.phase) * 2.5;
+      ctx.globalAlpha = b.alpha;
+      const cells = b.shape.cells;
+      for (let c = 0; c < cells.length; c++) {
+        const cell = cells[c];
+        const sprite = this.sprites.getBlockSprite(b.cellSize, b.colorId, 0, cell, false);
+        ctx.drawImage(
+          sprite,
+          Math.round(b.x + cell.c * b.cellSize),
+          Math.round(b.y + bobY + cell.r * b.cellSize),
+          b.cellSize,
+          b.cellSize
+        );
+      }
+    }
+
+    ctx.restore();
+  };
+
   App.prototype._showHome = function (saveActiveGame) {
     if (saveActiveGame && this.currentScreen === 'game' && !this.engine.gameOver) {
       this.engine.saveState();
       if (this.engine.mode === 'seeded' && this.engine.runTracker && this.engine.runTracker.movesCount > 0) {
         this._submitCurrentSeededProgress();
+      } else if (
+        (this.engine.mode === 'classic' || this.engine.mode === 'adventure') &&
+        this.engine.piecesPlaced > 0
+      ) {
+        this._submitGlobalProgress(this.engine.mode, true);
       }
     }
     if (this.modalTimer) {
@@ -379,9 +611,11 @@
     this.screenHome.classList.remove('hidden');
     this._syncHomeUI();
     this._renderHomeLogo();
+    this._startHomeHeaderLoop();
   };
 
   App.prototype._enterGameMode = function (mode, seedCode, serverResetEpoch, epochConfirmed) {
+    this._stopHomeHeaderLoop();
     this.sound.unlock();
     this.sound.playPickup(0);
 
@@ -389,6 +623,10 @@
       const norm = BlockBlast.AntiCheat.normalizeSeedCode(seedCode) || BlockBlast.AntiCheat.generateSeedCode();
       this.leaderboard.setLastSeed(norm);
       const localRoom = this.leaderboard.getLocalRoom(norm);
+      this.leaderboard.recordJoinedRoom(norm, {
+        leader: localRoom.leader || '',
+        playerCount: (localRoom.entries || []).length,
+      });
       const epoch = Math.max(serverResetEpoch || 1, localRoom.resetEpoch || 1);
       const restored = this.engine.loadStateForMode('seeded', norm, epoch, !!epochConfirmed);
       if (!restored) {
@@ -422,7 +660,374 @@
     this._requestRender();
   };
 
-  /* ==================== FRIENDS MODAL & LEADERBOARD ==================== */
+  /* ==================== WARNING CONFIRMATION POP-UP ==================== */
+
+  App.prototype._showConfirmModal = function (opts) {
+    this.confirmIcon.textContent = (opts && opts.icon) || '⚠️';
+    this.confirmTitle.textContent = (opts && opts.title) || this._t('confirm_ok');
+    this.confirmMessage.textContent = (opts && opts.message) || '';
+    this.btnConfirmOk.textContent = (opts && opts.okText) || this._t('confirm_ok');
+    this.btnConfirmOk.classList.toggle('warn-tone', !!(opts && opts.tone === 'warn'));
+    this.confirmCallback = opts && typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
+    this._openModal(this.confirmModal);
+  };
+
+  App.prototype._closeConfirmModal = function () {
+    this.confirmCallback = null;
+    this._closeModal(this.confirmModal);
+  };
+
+  /* ==================== GLOBAL CLASSIC & ADVENTURE LEADERBOARDS ==================== */
+
+  App.prototype._openGlobalLeaderboard = function (defaultMode) {
+    const self = this;
+    const mode = defaultMode === 'adventure' ? 'adventure' : 'classic';
+    const savedName = this.leaderboard.ensurePlayerName();
+    this.inputGlobalName.value = savedName || '';
+    this._setGlobalFeedback('', false);
+    this._setGlobalTab(mode, false);
+    this._openModal(this.globalLbModal);
+    // Automatically register/sync player's latest progress as soon as leaderboard opens!
+    this._submitGlobalProgress(mode, true).then(function () {
+      if (!self.globalLbModal.classList.contains('hidden') && self.globalLbMode === mode) {
+        self._refreshGlobalLeaderboard(mode);
+      }
+    });
+    this._refreshGlobalLeaderboard(mode);
+  };
+
+  App.prototype._setGlobalTab = function (mode, shouldFetch) {
+    const self = this;
+    this.globalLbMode = mode === 'adventure' ? 'adventure' : 'classic';
+    const isAdv = this.globalLbMode === 'adventure';
+    this.tabGlobalClassic.classList.toggle('active', !isAdv);
+    this.tabGlobalClassic.setAttribute('aria-selected', String(!isAdv));
+    this.tabGlobalAdventure.classList.toggle('active', isAdv);
+    this.tabGlobalAdventure.setAttribute('aria-selected', String(isAdv));
+    this.globalListLabel.textContent = isAdv
+      ? this._t('global_adventure_heading')
+      : this._t('global_classic_heading');
+    if (shouldFetch) {
+      this._setGlobalFeedback('', false);
+      this._submitGlobalProgress(this.globalLbMode, true).then(function () {
+        if (!self.globalLbModal.classList.contains('hidden')) {
+          self._refreshGlobalLeaderboard(self.globalLbMode);
+        }
+      });
+      this._refreshGlobalLeaderboard(this.globalLbMode);
+    }
+  };
+
+  App.prototype._setGlobalFeedback = function (msg, isError) {
+    if (!msg) {
+      this.globalFeedback.classList.add('hidden');
+      this.globalFeedback.textContent = '';
+      return;
+    }
+    this.globalFeedback.textContent = msg;
+    this.globalFeedback.classList.toggle('error', !!isError);
+    this.globalFeedback.classList.remove('hidden');
+  };
+
+  App.prototype._refreshGlobalLeaderboard = function (mode) {
+    const self = this;
+    const m = mode === 'adventure' ? 'adventure' : 'classic';
+    this.leaderboard.fetchGlobalBoard(m).then(function (res) {
+      if (self.globalLbMode !== m) return;
+      self.lastGlobalEntries = (res && res.entries) || [];
+      self.lastGlobalSource = (res && res.source) || 'local';
+      self._renderGlobalLeaderboard(self.lastGlobalEntries, self.lastGlobalSource);
+    });
+  };
+
+  App.prototype._submitGlobalProgress = function (modeOverride, silent) {
+    const self = this;
+    const mode = modeOverride === 'adventure' ? 'adventure' : 'classic';
+    const autoName = this.leaderboard.ensurePlayerName();
+
+    const rawName = silent
+      ? autoName
+      : this.inputGlobalName.value || autoName || this._t('default_player');
+    const cleanName = this.leaderboard.setPlayerName(rawName);
+    if (!silent) this.inputGlobalName.value = cleanName;
+
+    const submission = this.engine.buildGlobalSubmission(mode, cleanName);
+    if (!submission) {
+      if (!silent) this._setGlobalFeedback(this._t('global_sync_none'), true);
+      return Promise.resolve(null);
+    }
+
+    this.lastGlobalSyncAt = Date.now();
+    return this.leaderboard.submitGlobalRun(submission).then(function (res) {
+      if (!silent) {
+        if (!res || !res.ok) {
+          self._setGlobalFeedback((res && res.reason) || self._t('global_sync_none'), true);
+        } else {
+          self.lastGlobalEntries = res.entries || [];
+          self.lastGlobalSource = res.source || 'local';
+          if (self.globalLbMode === mode) {
+            self._renderGlobalLeaderboard(self.lastGlobalEntries, self.lastGlobalSource);
+          }
+          self._setGlobalFeedback(self._t('global_sync_ok'), false);
+        }
+      }
+      return res;
+    });
+  };
+
+  App.prototype._renderGlobalLeaderboard = function (entries, source) {
+    const self = this;
+    const mode = this.globalLbMode;
+    this.globalStatusPill.classList.toggle('live', source === 'cloud' || source === 'wifi');
+    this.globalStatusPill.textContent =
+      source === 'cloud'
+        ? this._t('lb_status_cloud')
+        : source === 'wifi'
+        ? this._t('lb_status_wifi')
+        : this._t('lb_status_local');
+
+    const hiddenMap = this._getHiddenPlayers();
+    const allEntries = entries || [];
+    const visibleEntries = allEntries.filter(function (e) {
+      return e && e.playerName && !hiddenMap[String(e.playerName).toLowerCase().trim()];
+    });
+    const hiddenCount = allEntries.length - visibleEntries.length;
+
+    const myName = (this.inputGlobalName.value || this.leaderboard.getPlayerName() || '').trim().toLowerCase();
+
+    this.globalLbList.innerHTML = '';
+    if (visibleEntries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lb-empty';
+      empty.textContent = this._t('global_empty');
+      this.globalLbList.appendChild(empty);
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    for (let i = 0; i < visibleEntries.length; i++) {
+      const e = visibleEntries[i];
+      const row = document.createElement('div');
+      row.className = 'lb-row' + (i === 0 ? ' top1' : '');
+
+      const rank = document.createElement('div');
+      rank.className = 'lb-rank';
+      rank.textContent = i < 3 ? medals[i] : String(i + 1);
+
+      const player = document.createElement('div');
+      player.className = 'lb-player';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'lb-player-name';
+      nameEl.textContent = e.playerName || this._t('default_player');
+      if (e.verified) {
+        const badge = document.createElement('span');
+        badge.className = 'lb-verified';
+        badge.title = this._t('lb_verified_title');
+        badge.textContent = '✓';
+        nameEl.appendChild(badge);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'lb-player-meta';
+      meta.textContent =
+        mode === 'adventure'
+          ? this._t('global_adv_meta', { lvl: e.levelReached || 1, combo: e.maxCombo || 0 })
+          : this._t('global_classic_meta', { lines: e.totalLines || 0, combo: e.maxCombo || 0 });
+
+      player.appendChild(nameEl);
+      player.appendChild(meta);
+
+      const rightCol = document.createElement('div');
+      rightCol.className = 'lb-row-right';
+
+      const scoreEl = document.createElement('div');
+      scoreEl.className = 'lb-score';
+      scoreEl.textContent =
+        mode === 'adventure'
+          ? this._t('level_short', { n: e.levelReached || 1 }) + ' • ' + this._fmtNum(e.score || 0)
+          : this._fmtNum(e.score || 0);
+      rightCol.appendChild(scoreEl);
+
+      const isSelf = myName && String(e.playerName || '').trim().toLowerCase() === myName;
+      if (!isSelf) {
+        const actions = document.createElement('div');
+        actions.className = 'lb-row-actions';
+        const hideBtn = document.createElement('button');
+        hideBtn.type = 'button';
+        hideBtn.className = 'lb-action-btn lb-btn-hide';
+        hideBtn.title = this._t('lb_hide_title');
+        hideBtn.textContent = '👁 ' + this._t('lb_hide_btn');
+        (function (pName) {
+          hideBtn.addEventListener('click', function () {
+            self._showConfirmModal({
+              icon: '👁️',
+              title: self._t('confirm_hide_title'),
+              message: self._t('confirm_hide_msg', { name: pName }),
+              okText: self._t('confirm_hide_ok'),
+              tone: 'warn',
+              onConfirm: function () {
+                self._hidePlayer(pName);
+                self._setGlobalFeedback(self._t('lb_hidden_msg', { name: pName }), false);
+                self._renderGlobalLeaderboard(entries, source);
+              },
+            });
+          });
+        })(e.playerName);
+        actions.appendChild(hideBtn);
+        rightCol.appendChild(actions);
+      }
+
+      row.appendChild(rank);
+      row.appendChild(player);
+      row.appendChild(rightCol);
+      this.globalLbList.appendChild(row);
+    }
+
+    if (hiddenCount > 0) {
+      const unhideBtn = document.createElement('button');
+      unhideBtn.type = 'button';
+      unhideBtn.className = 'btn-secondary';
+      unhideBtn.style.marginTop = '6px';
+      unhideBtn.style.padding = '7px 10px';
+      unhideBtn.style.fontSize = '12px';
+      unhideBtn.textContent = this._t('lb_unhide_btn', { n: hiddenCount });
+      unhideBtn.addEventListener('click', function () {
+        try { localStorage.removeItem('cubix_dual_hidden_players_v1'); } catch (err) {}
+        self._renderGlobalLeaderboard(entries, source);
+      });
+      this.globalLbList.appendChild(unhideBtn);
+    }
+  };
+
+  /* ==================== FRIENDS MODAL, MULTI-ROOMS & LEADERBOARD ==================== */
+
+  App.prototype._setFriendsTab = function (tab) {
+    this.friendsTab = tab === 'rooms' ? 'rooms' : 'active';
+    const isRooms = this.friendsTab === 'rooms';
+    this.tabFriendsActive.classList.toggle('active', !isRooms);
+    this.tabFriendsActive.setAttribute('aria-selected', String(!isRooms));
+    this.tabFriendsRooms.classList.toggle('active', isRooms);
+    this.tabFriendsRooms.setAttribute('aria-selected', String(isRooms));
+    this.panelFriendsActive.classList.toggle('hidden', isRooms);
+    this.panelFriendsRooms.classList.toggle('hidden', !isRooms);
+    this._syncRoomsCountBadge();
+    if (isRooms) {
+      this._renderRoomsList();
+    }
+  };
+
+  App.prototype._syncRoomsCountBadge = function () {
+    if (!this.roomsCountBadge) return;
+    const rooms = this.leaderboard.getJoinedRooms();
+    this.roomsCountBadge.textContent = String(rooms.length);
+  };
+
+  App.prototype._renderRoomsList = function () {
+    const self = this;
+    const rooms = this.leaderboard.getJoinedRooms();
+    this._syncRoomsCountBadge();
+    this.roomsList.innerHTML = '';
+
+    if (rooms.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lb-empty';
+      empty.textContent = this._t('rooms_empty');
+      this.roomsList.appendChild(empty);
+      return;
+    }
+
+    const activeSeed = BlockBlast.AntiCheat.normalizeSeedCode(this.inputSeedCode.value);
+    const myName = this.inputPlayerName.value || this.leaderboard.getPlayerName() || '';
+
+    for (let i = 0; i < rooms.length; i++) {
+      const room = rooms[i];
+      const localRoom = this.leaderboard.getLocalRoom(room.seed);
+      const saved = this.engine.getSavedSeedSummary(room.seed, 0);
+      const isLeader = this.leaderboard.canPlayerKick(room.seed, myName, {
+        leader: room.leader || localRoom.leader || '',
+      });
+
+      const card = document.createElement('div');
+      card.className = 'room-card' + (room.seed === activeSeed ? ' current' : '');
+
+      const info = document.createElement('div');
+      info.className = 'room-card-info';
+
+      const head = document.createElement('div');
+      head.className = 'room-card-head';
+
+      const codeEl = document.createElement('span');
+      codeEl.className = 'room-code-text';
+      codeEl.textContent = room.seed;
+      head.appendChild(codeEl);
+
+      if (isLeader) {
+        const badge = document.createElement('span');
+        badge.className = 'room-leader-pill';
+        badge.textContent = this._t('rooms_leader_tag');
+        head.appendChild(badge);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'room-card-meta';
+      const progressText =
+        saved && (saved.moves > 0 || saved.level > 1 || saved.score > 0)
+          ? this._t('rooms_saved_meta', { lvl: saved.level, score: this._fmtNum(saved.score) })
+          : this._t('rooms_fresh_meta');
+      const pCount = Math.max(room.playerCount || 0, (localRoom.entries || []).length);
+      meta.textContent =
+        pCount > 0 ? progressText + ' • ' + this._t('rooms_players_meta', { n: pCount }) : progressText;
+
+      info.appendChild(head);
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'room-card-actions';
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'room-open-btn';
+      openBtn.textContent = this._t('rooms_open_btn');
+      (function (seedCode) {
+        openBtn.addEventListener('click', function () {
+          self.sound.playPickup(0);
+          self.inputSeedCode.value = seedCode;
+          self.leaderboard.setLastSeed(seedCode);
+          self._setFriendsTab('active');
+          self._setFriendsFeedback('', false);
+          self._syncStartSeededButton(seedCode);
+          self._refreshLeaderboard(seedCode);
+        });
+      })(room.seed);
+
+      const leaveBtn = document.createElement('button');
+      leaveBtn.type = 'button';
+      leaveBtn.className = 'room-leave-btn';
+      leaveBtn.textContent = this._t('rooms_leave_btn');
+      (function (seedCode) {
+        leaveBtn.addEventListener('click', function () {
+          self._showConfirmModal({
+            icon: '🚪',
+            title: self._t('confirm_leave_title'),
+            message: self._t('confirm_leave_msg', { seed: seedCode }),
+            okText: self._t('confirm_leave_ok'),
+            tone: 'danger',
+            onConfirm: function () {
+              self.leaderboard.leaveJoinedRoom(seedCode);
+              self._renderRoomsList();
+            },
+          });
+        });
+      })(room.seed);
+
+      actions.appendChild(openBtn);
+      actions.appendChild(leaveBtn);
+
+      card.appendChild(info);
+      card.appendChild(actions);
+      this.roomsList.appendChild(card);
+    }
+  };
 
   App.prototype._openFriendsModal = function (prefillSeed) {
     const self = this;
@@ -436,6 +1041,7 @@
     this.inputSeedCode.value = seed;
     this.inputShareCode.value = '';
     this._setFriendsFeedback('', false);
+    this._setFriendsTab('active');
     this._syncStartSeededButton(seed);
     this._openModal(this.friendsModal);
 
@@ -465,7 +1071,7 @@
       }
     }, 2400);
     this.lbPollInterval = setInterval(function () {
-      if (!self.friendsModal.classList.contains('hidden')) {
+      if (!self.friendsModal.classList.contains('hidden') && self.friendsTab === 'active') {
         self._refreshLeaderboard(self.inputSeedCode.value);
       }
     }, 4000);
@@ -513,21 +1119,11 @@
     }
   };
 
-  App.prototype._disarmResetButton = function () {
-    this.resetConfirmArmed = false;
-    if (this.resetConfirmTimer) {
-      clearTimeout(this.resetConfirmTimer);
-      this.resetConfirmTimer = null;
-    }
-    this.btnResetRoom.classList.remove('confirming');
-    this.btnResetRoom.textContent = this._t('lb_reset_btn');
-  };
-
   App.prototype._syncLeaderBar = function (seed, room) {
     const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed || this.inputSeedCode.value);
     const r = room || this.lastFetchedRoom || { leader: '', resetEpoch: 1, entries: [] };
     const topName = r.entries && r.entries.length > 0 ? r.entries[0].playerName : '';
-    const displayLeader = topName || r.leader || '';
+    const displayLeader = r.leader || topName || '';
     this.lbLeaderLabel.textContent = displayLeader
       ? this._t('lb_leader_name', { name: displayLeader })
       : this._t('lb_leader_you');
@@ -535,15 +1131,14 @@
     const currentName = this.inputPlayerName.value || this.leaderboard.getPlayerName() || '';
     const canReset = norm.length >= 3 && this.leaderboard.canPlayerResetRoom(norm, currentName, r);
     this.btnResetRoom.classList.toggle('hidden', !canReset);
-    if (!canReset) this._disarmResetButton();
   };
 
   App.prototype._refreshLeaderboard = function (seed) {
     const self = this;
     const norm = BlockBlast.AntiCheat.normalizeSeedCode(seed || this.inputSeedCode.value);
     if (!norm) {
-      this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], fetchedFromRemote: false };
-      this._renderLeaderboardList([], 'local');
+      this.lastFetchedRoom = { seed: '', leader: '', resetEpoch: 1, entries: [], kickedMap: {}, fetchedFromRemote: false };
+      this._renderLeaderboardList([], 'local', this.lastFetchedRoom);
       this._syncLeaderBar('', this.lastFetchedRoom);
       return;
     }
@@ -556,12 +1151,24 @@
         leader: res.leader || '',
         resetEpoch: res.resetEpoch || 1,
         entries: res.entries || [],
+        kickedMap: res.kickedMap || {},
         fetchedFromRemote: isCloudOrWifi,
       };
+      if (room.entries.length > 0 || room.leader || self.leaderboard.isSeedCreatedLocally(norm)) {
+        self.leaderboard.recordJoinedRoom(norm, {
+          leader: room.leader,
+          playerCount: room.entries.length,
+        });
+        self._syncRoomsCountBadge();
+      }
       if (!currentInputNorm || currentInputNorm === norm) {
         self.lastFetchedRoom = room;
-        self._renderLeaderboardList(room.entries, res.source || 'local');
+        self._renderLeaderboardList(room.entries, res.source || 'local', room);
         self._syncLeaderBar(norm, room);
+        const myName = self.inputPlayerName.value || self.leaderboard.getPlayerName() || '';
+        if (myName && self.leaderboard.isPlayerKicked(myName, room.kickedMap)) {
+          self._setFriendsFeedback(self._t('lb_kicked_self_notice'), true);
+        }
       }
 
       const saved = self.engine.getSavedSeedSummary(norm, 0);
@@ -610,8 +1217,16 @@
     } catch (e) {}
   };
 
-  App.prototype._renderLeaderboardList = function (entries, source) {
+  App.prototype._renderLeaderboardList = function (entries, source, roomMeta) {
     const self = this;
+    const room = roomMeta || this.lastFetchedRoom || { seed: '', leader: '', resetEpoch: 1 };
+    const activeSeed = BlockBlast.AntiCheat.normalizeSeedCode(this.inputSeedCode.value || room.seed);
+    const currentRawName = this.inputPlayerName.value || this.leaderboard.getPlayerName() || '';
+    const currentLower = currentRawName.trim().toLowerCase();
+    const canKick =
+      activeSeed.length >= 3 &&
+      this.leaderboard.canPlayerKick(activeSeed, currentRawName, room);
+
     this.lbStatusPill.classList.toggle('live', source === 'wifi' || source === 'cloud');
     this.lbStatusPill.textContent =
       source === 'cloud'
@@ -671,40 +1286,88 @@
       player.appendChild(nameEl);
       player.appendChild(meta);
 
+      const rightCol = document.createElement('div');
+      rightCol.className = 'lb-row-right';
+
       const scoreEl = document.createElement('div');
       scoreEl.className = 'lb-score';
       scoreEl.textContent = this._fmtNum(e.score || 0);
+      rightCol.appendChild(scoreEl);
 
-      const hideBtn = document.createElement('button');
-      hideBtn.type = 'button';
-      hideBtn.className = 'lb-hide-btn';
-      hideBtn.title = this._t('lb_hide_title');
-      hideBtn.textContent = '✕';
-      (function (pName, btn) {
-        let armed = false;
-        let timer = null;
-        btn.addEventListener('click', function () {
-          if (!armed) {
-            armed = true;
-            btn.textContent = '?';
-            btn.title = self._t('lb_hide_confirm');
-            timer = setTimeout(function () {
-              armed = false;
-              btn.textContent = '✕';
-            }, 3000);
-            return;
-          }
-          if (timer) clearTimeout(timer);
-          self._hidePlayer(pName);
-          self._setFriendsFeedback(self._t('lb_hidden_msg', { name: pName }), false);
-          self._renderLeaderboardList(entries, source);
-        });
-      })(e.playerName, hideBtn);
+      const isSelf = currentLower && String(e.playerName || '').trim().toLowerCase() === currentLower;
+      if (!isSelf) {
+        const actions = document.createElement('div');
+        actions.className = 'lb-row-actions';
+
+        const hideBtn = document.createElement('button');
+        hideBtn.type = 'button';
+        hideBtn.className = 'lb-action-btn lb-btn-hide';
+        hideBtn.title = this._t('lb_hide_title');
+        hideBtn.textContent = '👁 ' + this._t('lb_hide_btn');
+        (function (pName) {
+          hideBtn.addEventListener('click', function () {
+            self._showConfirmModal({
+              icon: '👁️',
+              title: self._t('confirm_hide_title'),
+              message: self._t('confirm_hide_msg', { name: pName }),
+              okText: self._t('confirm_hide_ok'),
+              tone: 'warn',
+              onConfirm: function () {
+                self._hidePlayer(pName);
+                self._setFriendsFeedback(self._t('lb_hidden_msg', { name: pName }), false);
+                self._renderLeaderboardList(entries, source, room);
+              },
+            });
+          });
+        })(e.playerName);
+        actions.appendChild(hideBtn);
+
+        if (canKick) {
+          const kickBtn = document.createElement('button');
+          kickBtn.type = 'button';
+          kickBtn.className = 'lb-action-btn lb-btn-kick';
+          kickBtn.title = this._t('lb_kick_title');
+          kickBtn.textContent = '🚫 ' + this._t('lb_kick_btn');
+          (function (pName) {
+            kickBtn.addEventListener('click', function () {
+              self._showConfirmModal({
+                icon: '🚫',
+                title: self._t('confirm_kick_title'),
+                message: self._t('confirm_kick_msg', { name: pName, seed: activeSeed }),
+                okText: self._t('confirm_kick_ok'),
+                tone: 'danger',
+                onConfirm: function () {
+                  const leaderName = self.inputPlayerName.value || self.leaderboard.getPlayerName() || room.leader || self._t('default_player');
+                  self.leaderboard.kickPlayer(activeSeed, pName, leaderName).then(function (res) {
+                    if (!res || !res.ok) {
+                      self._setFriendsFeedback((res && res.reason) || self._t('fb_reset_denied'), true);
+                      return;
+                    }
+                    self.lastFetchedRoom = {
+                      seed: activeSeed,
+                      leader: res.leader || room.leader || leaderName,
+                      resetEpoch: res.resetEpoch || room.resetEpoch || 1,
+                      entries: res.entries || [],
+                      kickedMap: res.kickedMap || {},
+                      fetchedFromRemote: res.source === 'cloud',
+                    };
+                    self._renderLeaderboardList(self.lastFetchedRoom.entries, res.source || source, self.lastFetchedRoom);
+                    self._syncLeaderBar(activeSeed, self.lastFetchedRoom);
+                    self._setFriendsFeedback(self._t('lb_kicked_ok', { name: pName }), false);
+                  });
+                },
+              });
+            });
+          })(e.playerName);
+          actions.appendChild(kickBtn);
+        }
+
+        rightCol.appendChild(actions);
+      }
 
       row.appendChild(rank);
       row.appendChild(player);
-      row.appendChild(scoreEl);
-      row.appendChild(hideBtn);
+      row.appendChild(rightCol);
       this.lbList.appendChild(row);
     }
 
@@ -718,7 +1381,7 @@
       unhideBtn.textContent = this._t('lb_unhide_btn', { n: hiddenInRoom });
       unhideBtn.addEventListener('click', function () {
         try { localStorage.removeItem('cubix_dual_hidden_players_v1'); } catch (err) {}
-        self._renderLeaderboardList(entries, source);
+        self._renderLeaderboardList(entries, source, room);
       });
       this.lbList.appendChild(unhideBtn);
     }
@@ -800,7 +1463,14 @@
       self._setLanguage('en');
     });
 
-    // Main Menu mode cards
+    // Main Menu Global Leaderboard button & mode cards
+    if (this.btnHomeGlobalLb) {
+      this.btnHomeGlobalLb.addEventListener('click', function () {
+        self.sound.unlock();
+        self.sound.playPickup(0);
+        self._openGlobalLeaderboard('classic');
+      });
+    }
     this.btnPlayClassic.addEventListener('click', function () {
       self._enterGameMode('classic');
     });
@@ -813,7 +1483,63 @@
       self._openFriendsModal();
     });
 
-    // Friends modal controls
+    // Global Leaderboard modal controls
+    this.btnGlobalClose.addEventListener('click', function () {
+      self._closeModal(self.globalLbModal);
+    });
+    this.globalLbModal.addEventListener('click', function (e) {
+      if (e.target === self.globalLbModal) self._closeModal(self.globalLbModal);
+    });
+    this.tabGlobalClassic.addEventListener('click', function () {
+      self.sound.playPickup(0);
+      self._setGlobalTab('classic', true);
+    });
+    this.tabGlobalAdventure.addEventListener('click', function () {
+      self.sound.playPickup(0);
+      self._setGlobalTab('adventure', true);
+    });
+    this.btnGlobalRefresh.addEventListener('click', function () {
+      self._refreshGlobalLeaderboard(self.globalLbMode);
+    });
+    this.btnGlobalSync.addEventListener('click', function () {
+      self.sound.playPickup(1);
+      self._submitGlobalProgress(self.globalLbMode, false);
+    });
+
+    // Warning Confirmation Pop-Up controls
+    this.btnConfirmCancel.addEventListener('click', function () {
+      self._closeConfirmModal();
+    });
+    this.confirmModal.addEventListener('click', function (e) {
+      if (e.target === self.confirmModal) self._closeConfirmModal();
+    });
+    this.btnConfirmOk.addEventListener('click', function () {
+      const cb = self.confirmCallback;
+      self._closeConfirmModal();
+      if (cb) cb();
+    });
+
+    // Friends modal tabs & controls
+    this.tabFriendsActive.addEventListener('click', function () {
+      self.sound.playPickup(0);
+      self._setFriendsTab('active');
+    });
+    this.tabFriendsRooms.addEventListener('click', function () {
+      self.sound.playPickup(0);
+      self._setFriendsTab('rooms');
+    });
+    this.btnRoomsCreate.addEventListener('click', function () {
+      const code = BlockBlast.AntiCheat.generateSeedCode();
+      const myName = self.inputPlayerName.value || self.leaderboard.getPlayerName() || '';
+      self.leaderboard.markSeedCreatedLocally(code);
+      self.leaderboard.recordJoinedRoom(code, { leader: myName, playerCount: 0 });
+      self.inputSeedCode.value = code;
+      self.sound.playPickup(1);
+      self._setFriendsTab('active');
+      self._setFriendsFeedback(self._t('fb_new_seed', { code: code }), false);
+      self._syncStartSeededButton(code, 1);
+      self._refreshLeaderboard(code);
+    });
     this.btnFriendsClose.addEventListener('click', function () {
       self._stopLeaderboardPolling();
       self._closeModal(self.friendsModal);
@@ -826,50 +1552,51 @@
     });
     this.btnGenSeed.addEventListener('click', function () {
       const code = BlockBlast.AntiCheat.generateSeedCode();
+      const myName = self.inputPlayerName.value || self.leaderboard.getPlayerName() || '';
       self.leaderboard.markSeedCreatedLocally(code);
+      self.leaderboard.recordJoinedRoom(code, { leader: myName, playerCount: 0 });
       self.inputSeedCode.value = code;
       self.sound.playPickup(1);
-      self._disarmResetButton();
+      self._syncRoomsCountBadge();
       self._setFriendsFeedback(self._t('fb_new_seed', { code: code }), false);
       self._syncStartSeededButton(code, 1);
       self._refreshLeaderboard(code);
     });
     this.inputPlayerName.addEventListener('input', function () {
       self._syncLeaderBar(self.inputSeedCode.value, self.lastFetchedRoom);
+      self._renderLeaderboardList(self.lastFetchedRoom.entries || [], self.leaderboard.onlineMode || 'local', self.lastFetchedRoom);
     });
     this.btnResetRoom.addEventListener('click', function () {
       const seed = BlockBlast.AntiCheat.normalizeSeedCode(self.inputSeedCode.value);
       const name = self.leaderboard.setPlayerName(self.inputPlayerName.value || self._t('default_player'));
       if (!seed || seed.length < 3) return;
 
-      if (!self.resetConfirmArmed) {
-        self.resetConfirmArmed = true;
-        self.btnResetRoom.classList.add('confirming');
-        self.btnResetRoom.textContent = self._t('lb_reset_confirm');
-        self.resetConfirmTimer = setTimeout(function () {
-          self._disarmResetButton();
-        }, 4000);
-        return;
-      }
-
-      self._disarmResetButton();
-      self.leaderboard.resetRoom(seed, name).then(function (res) {
-        if (!res.ok) {
-          self._setFriendsFeedback(res.reason || self._t('fb_reset_denied'), true);
-          return;
-        }
-        self.engine.clearSavedState('seeded', seed);
-        self.lastFetchedRoom = { seed: seed, leader: res.leader || name, resetEpoch: res.resetEpoch || 2, entries: [], fetchedFromRemote: true };
-        self._renderLeaderboardList([], res.source || 'local');
-        self._syncLeaderBar(seed, self.lastFetchedRoom);
-        self._syncStartSeededButton(seed, res.resetEpoch);
-        if (self.currentScreen === 'game' && self.engine.mode === 'seeded' && self.engine.seedCode === seed) {
-          self.engine.startSeededRun(seed, res.resetEpoch, true);
-          self.displayedScore = 0;
-          self._syncHUD(true);
-          self._requestRender();
-        }
-        self._setFriendsFeedback(self._t('fb_room_reset_done'), false);
+      self._showConfirmModal({
+        icon: '⚠️',
+        title: self._t('confirm_reset_title'),
+        message: self._t('confirm_reset_msg', { seed: seed }),
+        okText: self._t('confirm_reset_ok'),
+        tone: 'danger',
+        onConfirm: function () {
+          self.leaderboard.resetRoom(seed, name).then(function (res) {
+            if (!res.ok) {
+              self._setFriendsFeedback(res.reason || self._t('fb_reset_denied'), true);
+              return;
+            }
+            self.engine.clearSavedState('seeded', seed);
+            self.lastFetchedRoom = { seed: seed, leader: res.leader || name, resetEpoch: res.resetEpoch || 2, entries: [], kickedMap: {}, fetchedFromRemote: true };
+            self._renderLeaderboardList([], res.source || 'local', self.lastFetchedRoom);
+            self._syncLeaderBar(seed, self.lastFetchedRoom);
+            self._syncStartSeededButton(seed, res.resetEpoch);
+            if (self.currentScreen === 'game' && self.engine.mode === 'seeded' && self.engine.seedCode === seed) {
+              self.engine.startSeededRun(seed, res.resetEpoch, true);
+              self.displayedScore = 0;
+              self._syncHUD(true);
+              self._requestRender();
+            }
+            self._setFriendsFeedback(self._t('fb_room_reset_done'), false);
+          });
+        },
       });
     });
     this.inputSeedCode.addEventListener('input', function () {
@@ -957,7 +1684,10 @@
       const localRoom = self.leaderboard.getLocalRoom(seed);
       const epoch = matchesFetched ? (self.lastFetchedRoom.resetEpoch || 1) : (localRoom.resetEpoch || 1);
       const epochConfirmed = matchesFetched && !!self.lastFetchedRoom.fetchedFromRemote;
-      self._disarmResetButton();
+      self.leaderboard.recordJoinedRoom(seed, {
+        leader: matchesFetched ? self.lastFetchedRoom.leader : localRoom.leader || name,
+        playerCount: matchesFetched ? (self.lastFetchedRoom.entries || []).length : (localRoom.entries || []).length,
+      });
       self._stopLeaderboardPolling();
       self._closeModalInstant(self.friendsModal);
       self._enterGameMode('seeded', seed, epoch, epochConfirmed);
@@ -975,6 +1705,7 @@
     // Auto-save, pause rAF/polling, and suspend/resume Web Audio on app backgrounding (iOS lifecycle)
     window.addEventListener('pagehide', function () {
       self._stopLoop();
+      self._stopHomeHeaderLoop();
       self._stopLeaderboardPolling();
       self.sound.suspend();
       if (self.currentScreen === 'game' && !self.engine.gameOver) {
@@ -984,6 +1715,7 @@
     window.addEventListener('pageshow', function () {
       self.sound.resume();
       if (self.currentScreen === 'game') self._requestRender();
+      else if (self.currentScreen === 'home') self._startHomeHeaderLoop();
     });
     window.addEventListener('focus', function () {
       self.sound.resume();
@@ -1002,6 +1734,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         self._stopLoop();
+        self._stopHomeHeaderLoop();
         self._stopLeaderboardPolling();
         self.sound.suspend();
         if (self.currentScreen === 'game' && !self.engine.gameOver) {
@@ -1011,12 +1744,14 @@
         self.sound.resume();
         if (self.currentScreen === 'game') {
           self._requestRender();
+        } else if (self.currentScreen === 'home') {
+          self._startHomeHeaderLoop();
         }
         if (!self.friendsModal.classList.contains('hidden')) {
-          self._refreshLeaderboard(self.inputSeedCode.value);
+          if (self.friendsTab === 'active') self._refreshLeaderboard(self.inputSeedCode.value);
           self._stopLeaderboardPolling();
           self.lbPollInterval = setInterval(function () {
-            if (!self.friendsModal.classList.contains('hidden')) {
+            if (!self.friendsModal.classList.contains('hidden') && self.friendsTab === 'active') {
               self._refreshLeaderboard(self.inputSeedCode.value);
             }
           }, 4000);
@@ -1024,46 +1759,53 @@
       }
     });
 
-    // In-game leaderboard buttons
+    // In-game leaderboard buttons (Friends room in Seeded mode, Global Leaderboard in Classic/Adventure)
     this.btnLeaderboard.addEventListener('click', function () {
       self.sound.playPickup(0);
-      self._openFriendsModal(self.engine.seedCode);
+      if (self.engine.mode === 'seeded') {
+        self._openFriendsModal(self.engine.seedCode);
+      } else {
+        self._openGlobalLeaderboard(self.engine.mode);
+      }
     });
     this.gameModeChip.addEventListener('click', function () {
+      self.sound.playPickup(0);
       if (self.engine.mode === 'seeded') {
-        self.sound.playPickup(0);
         self._openFriendsModal(self.engine.seedCode);
+      } else {
+        self._openGlobalLeaderboard(self.engine.mode);
       }
     });
 
-    // Combo x4 Joker modal & button controls
+    // Rewarded Ad Joker modal & interactive slide-down sheet controls
     this.btnJoker.addEventListener('click', function () {
-      if (self.engine.jokerCharges <= 0 || self.engine.gameOver || self.engine.levelComplete) return;
+      if (self.engine.gameOver || self.engine.levelComplete || self.engine.isTrayEmpty() || self.jokerAdBusy) return;
       self.sound.unlock();
-      self.sound.playPickup(self.engine.combo);
-      self._openJokerModal();
+      if (self.engine.jokerCharges > 0) {
+        self.sound.playPickup(self.engine.combo);
+        self._openJokerModal();
+      } else {
+        self.sound.playPickup(0);
+        self._requestRewardedJoker();
+      }
     });
     if (this.btnJokerPeek) {
-      this.btnJokerPeek.addEventListener('click', function () {
-        const peeking = self.jokerModal.classList.toggle('peeking');
-        self.btnJokerPeek.classList.toggle('active', peeking);
+      this.btnJokerPeek.addEventListener('click', function (e) {
+        e.stopPropagation();
+        self.sound.playPickup(0);
+        self._setJokerCollapsed(!self.jokerCollapsed);
       });
     }
+    this._bindJokerSheetSlide();
     this.btnJokerClose.addEventListener('click', function () {
-      self.jokerModal.classList.remove('peeking');
-      if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
-      self._closeModal(self.jokerModal);
+      self._closeJokerModal();
     });
     this.btnJokerCancel.addEventListener('click', function () {
-      self.jokerModal.classList.remove('peeking');
-      if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
-      self._closeModal(self.jokerModal);
+      self._closeJokerModal();
     });
     this.jokerModal.addEventListener('click', function (e) {
       if (e.target === self.jokerModal) {
-        self.jokerModal.classList.remove('peeking');
-        if (self.btnJokerPeek) self.btnJokerPeek.classList.remove('active');
-        self._closeModal(self.jokerModal);
+        self._closeJokerModal();
       }
     });
 
@@ -1103,13 +1845,20 @@
 
     this.btnGoLeaderboard.addEventListener('click', function () {
       self._closeModal(self.gameOverModal);
-      self._openFriendsModal(self.engine.seedCode);
+      if (self.engine.mode === 'seeded') {
+        self._openFriendsModal(self.engine.seedCode);
+      } else {
+        self._openGlobalLeaderboard(self.engine.mode);
+      }
     });
 
     window.addEventListener('resize', function () {
       if (self.currentScreen === 'game') {
         self._handleResize();
         self._requestRender();
+      } else if (self.currentScreen === 'home') {
+        self._resizeHomeHeaderCanvas();
+        self._drawHomeHeaderFrame(0);
       }
     });
     window.addEventListener('orientationchange', function () {
@@ -1117,6 +1866,9 @@
         if (self.currentScreen === 'game') {
           self._handleResize();
           self._requestRender();
+        } else if (self.currentScreen === 'home') {
+          self._resizeHomeHeaderCanvas();
+          self._drawHomeHeaderFrame(0);
         }
       }, 150);
     });
@@ -1277,12 +2029,12 @@
     const floatCol = (topLeftX - L.gridX) / L.cellSize;
     const floatRow = (topLeftY - L.gridY) / L.cellSize;
 
-    // Reject if dragged well outside the board bounds
+    // Strict bounds: block must be positioned directly over board cells (no jumping from outside!)
     if (
-      floatCol < -1.6 ||
-      floatRow < -1.6 ||
-      floatCol > BlockBlast.BOARD_SIZE - shape.cols + 1.6 ||
-      floatRow > BlockBlast.BOARD_SIZE - shape.rows + 1.6
+      floatCol < -0.46 ||
+      floatRow < -0.46 ||
+      floatCol > BlockBlast.BOARD_SIZE - shape.cols + 0.46 ||
+      floatRow > BlockBlast.BOARD_SIZE - shape.rows + 0.46
     ) {
       return null;
     }
@@ -1290,26 +2042,31 @@
     const baseRow = Math.round(floatRow);
     const baseCol = Math.round(floatCol);
 
-    // Anti-jitter hysteresis: if still very close to previous valid snap, keep it steady!
+    // Subtle anti-jitter lock only while still directly over the previous target cell
     if (
       prevSnap &&
       this.engine.canPlace(shape, prevSnap.row, prevSnap.col) &&
-      Math.hypot(prevSnap.row - floatRow, prevSnap.col - floatCol) <= 0.56
+      Math.abs(prevSnap.row - floatRow) <= 0.36 &&
+      Math.abs(prevSnap.col - floatCol) <= 0.36
     ) {
       return { row: prevSnap.row, col: prevSnap.col };
     }
 
-    // Exact rounded cell check first
-    if (this.engine.canPlace(shape, baseRow, baseCol)) {
+    // Direct cell alignment: snap ONLY when overlapping the exact target cells
+    if (
+      Math.abs(baseRow - floatRow) <= 0.48 &&
+      Math.abs(baseCol - floatCol) <= 0.48 &&
+      this.engine.canPlace(shape, baseRow, baseCol)
+    ) {
       return { row: baseRow, col: baseCol };
     }
 
-    // Forgiving magnetic search (+/- 2 cells, up to 1.35 cells radius) with line-clear preference
+    // Micro border tolerance (<= 0.44 cell) so hovering right on a cell edge still feels crisp without magnetic jumping
     let best = null;
-    let bestScore = Infinity;
-    const maxRadius = 1.35;
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -2; dc <= 2; dc++) {
+    let bestDist = Infinity;
+    const maxRadius = 0.44;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
         if (dr === 0 && dc === 0) continue;
         const r = baseRow + dr;
         const c = baseCol + dc;
@@ -1319,13 +2076,8 @@
         const dist = Math.hypot(r - floatRow, c - floatCol);
         if (dist > maxRadius) continue;
         if (!this.engine.canPlace(shape, r, c)) continue;
-
-        // Slight magnet preference for placements that complete a row/column when nearly equidistant
-        const clears = this.engine.getPotentialClears(shape, r, c);
-        const clearBonus = clears.rows.length + clears.cols.length > 0 ? 0.14 : 0;
-        const score = dist - clearBonus;
-        if (score < bestScore) {
-          bestScore = score;
+        if (dist < bestDist) {
+          bestDist = dist;
           best = { row: r, col: c };
         }
       }
@@ -1451,19 +2203,19 @@
     const trayIndex = this.drag.trayIndex;
     let snap = this.drag.snap;
 
-    // Liftoff jitter grace: if a valid snap was active within the last 160ms and finger is NOT back in tray cancel zone
-    const inTrayCancelZone = pt.y > L.trayY + L.trayHeight * 0.65;
+    // Tight liftoff tremor guard: only accept if directly over the valid cell within the last 75ms
+    const inTrayCancelZone = pt.y > L.trayY + L.trayHeight * 0.45;
     if (
       !snap &&
       !inTrayCancelZone &&
       this.drag.lastValidSnap &&
-      performance.now() - this.drag.lastValidSnapTime <= 160 &&
+      performance.now() - this.drag.lastValidSnapTime <= 75 &&
       this.engine.canPlace(this.drag.piece.shape, this.drag.lastValidSnap.row, this.drag.lastValidSnap.col)
     ) {
       const shape = this.drag.piece.shape;
       const snapCx = L.gridX + (this.drag.lastValidSnap.col + shape.cols * 0.5) * L.cellSize;
       const snapCy = L.gridY + (this.drag.lastValidSnap.row + shape.rows * 0.5) * L.cellSize;
-      if (Math.hypot(this.drag.targetX - snapCx, this.drag.targetY - snapCy) <= L.cellSize * 1.75) {
+      if (Math.hypot(this.drag.targetX - snapCx, this.drag.targetY - snapCy) <= L.cellSize * 0.42) {
         snap = this.drag.lastValidSnap;
       }
     }
@@ -1605,7 +2357,7 @@
 
     this._syncHUD(false);
 
-    // Live cloud sync on every line clear OR every 3rd placement in Seeded mode so friends see live progress right away!
+    // Live cloud sync in Seeded mode AND automatic global leaderboard sync in Classic/Adventure!
     if (
       this.engine.mode === 'seeded' &&
       !res.levelComplete &&
@@ -1613,6 +2365,13 @@
       (res.linesCleared > 0 || (this.engine.piecesPlaced % 3 === 0))
     ) {
       this._submitCurrentSeededProgress();
+    } else if (
+      (this.engine.mode === 'classic' || this.engine.mode === 'adventure') &&
+      !res.levelComplete &&
+      !res.gameOver &&
+      (res.brokeBestNow || res.allClear || (res.linesCleared > 0 && Date.now() - this.lastGlobalSyncAt >= 5000))
+    ) {
+      this._submitGlobalProgress(this.engine.mode, true);
     }
 
     if (res.levelComplete) {
@@ -1629,9 +2388,11 @@
     this.particles.spawnCelebration(this.renderer.width, this.renderer.height);
     this._requestRender();
 
-    // Auto-submit verified progress in Seeded Friends mode so friends see live rank updates!
+    // Auto-submit verified progress in Seeded Friends mode or Global Adventure leaderboard!
     if (this.engine.mode === 'seeded') {
       this._submitCurrentSeededProgress();
+    } else if (this.engine.mode === 'adventure') {
+      this._submitGlobalProgress('adventure', true);
     }
 
     this.modalTimer = setTimeout(function () {
@@ -1659,14 +2420,30 @@
     const isSeeded = this.engine.mode === 'seeded';
     const isAdv = this.engine.mode === 'adventure';
     let submitPromise = Promise.resolve(null);
+    let globalSubmitPromise = Promise.resolve(null);
     if (isSeeded) {
       submitPromise = this._submitCurrentSeededProgress();
+    } else {
+      globalSubmitPromise = this._submitGlobalProgress(isAdv ? 'adventure' : 'classic', true);
     }
 
     this.modalTimer = setTimeout(function () {
       self.goSyncNote.classList.add('hidden');
       self.btnGoShare.classList.toggle('hidden', !isSeeded);
-      self.btnGoLeaderboard.classList.toggle('hidden', !isSeeded);
+      self.btnGoLeaderboard.classList.remove('hidden');
+
+      if (!isSeeded) {
+        globalSubmitPromise.then(function (res) {
+          if (!res || !res.ok) return;
+          self.goSyncNote.textContent =
+            res.source === 'cloud'
+              ? self._t('sync_cloud_ok')
+              : res.source === 'wifi'
+              ? self._t('sync_wifi_ok')
+              : self._t('sync_local_ok');
+          self.goSyncNote.classList.remove('error', 'hidden');
+        });
+      }
 
       if (isSeeded) {
         self.goTitleEl.textContent = self._t('go_title_seeded', { n: self.engine.adventureLevel });
@@ -1758,7 +2535,7 @@
       this.gameModeChip.textContent = this._t('mode_classic_upper');
     }
 
-    this.btnLeaderboard.classList.toggle('hidden', !isSeeded);
+    this.btnLeaderboard.classList.remove('hidden');
     this.hudLevelIcon.textContent = isSeeded ? '⚡' : '★';
     this.advScoreLabel.textContent = isSeeded ? this._t('total_label') : this._t('score_label');
 
@@ -1841,24 +2618,90 @@
   App.prototype._syncJokerButton = function () {
     const charges = this.engine.jokerCharges || 0;
     const hasPieces = !this.engine.isTrayEmpty();
-    const ready = charges > 0 && hasPieces && !this.engine.gameOver && !this.engine.levelComplete;
+    const canInteract = hasPieces && !this.engine.gameOver && !this.engine.levelComplete && !this.jokerAdBusy;
+    const ready = charges > 0 && canInteract;
+    const adOffer = charges === 0 && canInteract;
     const rescue = ready && !this.engine.hasAnyValidMove();
 
-    this.btnJoker.disabled = !ready;
+    this.btnJoker.disabled = !canInteract;
     this.btnJoker.classList.toggle('ready', ready);
-    this.btnJoker.classList.toggle('locked', !ready);
+    this.btnJoker.classList.toggle('ad-offer', adOffer);
+    this.btnJoker.classList.toggle('locked', !canInteract);
     this.btnJoker.classList.toggle('rescue', rescue);
 
-    if (ready) {
+    if (this.jokerAdBusy) {
+      if (this.jokerIconEl) this.jokerIconEl.textContent = '⏳';
+      this.jokerBtnLabel.textContent = this._t('joker_ad_loading');
+      this.jokerCountBadge.classList.add('hidden');
+    } else if (ready) {
+      if (this.jokerIconEl) this.jokerIconEl.textContent = '🃏';
       this.jokerBtnLabel.textContent = rescue ? this._t('joker_rescue_btn') : this._t('joker_ready');
       this.jokerCountBadge.textContent = '×' + charges;
       this.jokerCountBadge.classList.remove('hidden');
     } else {
-      const nextStep = (this.engine.combo || 0) % 4;
-      this.jokerBtnLabel.textContent =
-        nextStep > 0 ? this._t('joker_progress', { n: nextStep }) : this._t('joker_locked');
+      if (this.jokerIconEl) this.jokerIconEl.textContent = '🎬';
+      this.jokerBtnLabel.textContent = this._t('joker_watch_ad');
       this.jokerCountBadge.classList.add('hidden');
     }
+  };
+
+  App.prototype._grantJokerAndOpen = function () {
+    const L = this.renderer.layout;
+    this.engine.grantRewardedJoker();
+    this.sound.playJokerUnlock();
+    this.particles.spawnPopup(
+      L.boardX + L.boardSize / 2,
+      L.boardY + L.boardSize * 0.34,
+      this._t('pop_joker_unlocked'),
+      this._t('pop_joker_reward'),
+      '#FDE047',
+      1.08
+    );
+    this._syncHUD(false);
+    this._requestRender();
+    this._openJokerModal();
+  };
+
+  App.prototype._requestRewardedJoker = function () {
+    const self = this;
+    if (this.jokerAdBusy) return;
+
+    // Live native AdMob Rewarded Video path (activates automatically once AdMob is enabled)
+    if (this.ads && typeof this.ads.isRewardedReadyToUse === 'function' && this.ads.isRewardedReadyToUse()) {
+      this.jokerAdBusy = true;
+      this._syncJokerButton();
+      this.ads.showRewardedJoker().then(function (res) {
+        self.jokerAdBusy = false;
+        self._syncJokerButton();
+        if (res && res.rewarded) {
+          self._grantJokerAndOpen();
+        } else if (res && res.reason === 'load_failed') {
+          const L = self.renderer.layout;
+          self.particles.spawnPopup(
+            L.boardX + L.boardSize / 2,
+            L.boardY + L.boardSize * 0.45,
+            self._t('joker_ad_failed'),
+            '',
+            '#FDE047',
+            0.85
+          );
+          self._requestRender();
+        }
+      });
+      return;
+    }
+
+    // Local / pre-AdMob preview dialog so the Rewarded Joker flow & slide sheet can be tested cleanly
+    this._showConfirmModal({
+      icon: '🎬',
+      title: this._t('joker_ad_title'),
+      message: this._t('joker_ad_preview_msg'),
+      okText: this._t('joker_ad_preview_ok'),
+      tone: 'warn',
+      onConfirm: function () {
+        self._grantJokerAndOpen();
+      },
+    });
   };
 
   App.prototype._openJokerModal = function () {
@@ -1945,9 +2788,121 @@
       this.jokerOptionsGrid.appendChild(tile);
     }
 
-    this.jokerModal.classList.remove('peeking');
-    if (this.btnJokerPeek) this.btnJokerPeek.classList.remove('active');
+    this._setJokerCollapsed(false);
     this._openModal(this.jokerModal);
+  };
+
+  App.prototype._getJokerCollapsedOffset = function () {
+    const h = this.jokerSheetCard ? this.jokerSheetCard.offsetHeight : 340;
+    return Math.max(180, h - 68);
+  };
+
+  App.prototype._setJokerCollapsed = function (collapsed) {
+    this.jokerCollapsed = !!collapsed;
+    this.jokerModal.classList.toggle('collapsed', this.jokerCollapsed);
+    if (this.btnJokerPeek) this.btnJokerPeek.classList.toggle('active', this.jokerCollapsed);
+    if (this.jokerSheetCard) {
+      this.jokerSheetCard.classList.remove('dragging');
+      this.jokerSheetCard.style.transform = this.jokerCollapsed
+        ? 'translateY(' + this._getJokerCollapsedOffset() + 'px)'
+        : '';
+    }
+  };
+
+  App.prototype._closeJokerModal = function () {
+    this.jokerCollapsed = false;
+    this.jokerSlide.active = false;
+    this.jokerModal.classList.remove('collapsed');
+    if (this.btnJokerPeek) this.btnJokerPeek.classList.remove('active');
+    if (this.jokerSheetCard) {
+      this.jokerSheetCard.classList.remove('dragging');
+      this.jokerSheetCard.style.transform = '';
+    }
+    this._closeModal(this.jokerModal);
+  };
+
+  App.prototype._bindJokerSheetSlide = function () {
+    const self = this;
+    const card = this.jokerSheetCard;
+    if (!card) return;
+
+    const headEl = card.querySelector('.joker-head');
+    const startDrag = function (e) {
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (self.jokerModal.classList.contains('hidden')) return;
+      const collapsedY = self._getJokerCollapsedOffset();
+      self.jokerSlide.active = true;
+      self.jokerSlide.pointerId = e.pointerId;
+      self.jokerSlide.startY = e.clientY;
+      self.jokerSlide.lastY = e.clientY;
+      self.jokerSlide.startOffset = self.jokerCollapsed ? collapsedY : 0;
+      self.jokerSlide.currentOffset = self.jokerSlide.startOffset;
+      self.jokerSlide.startTime = performance.now();
+      card.classList.add('dragging');
+      try { card.setPointerCapture(e.pointerId); } catch (err) {}
+    };
+
+    const moveDrag = function (e) {
+      if (!self.jokerSlide.active || e.pointerId !== self.jokerSlide.pointerId) return;
+      const dy = e.clientY - self.jokerSlide.startY;
+      self.jokerSlide.lastY = e.clientY;
+      const maxOffset = self._getJokerCollapsedOffset() + 90;
+      const next = Math.max(-14, Math.min(maxOffset, self.jokerSlide.startOffset + dy));
+      self.jokerSlide.currentOffset = next;
+      card.style.transform = 'translateY(' + Math.round(next) + 'px)';
+    };
+
+    const endDrag = function (e) {
+      if (!self.jokerSlide.active || e.pointerId !== self.jokerSlide.pointerId) return;
+      self.jokerSlide.active = false;
+      card.classList.remove('dragging');
+      const dy = e.clientY - self.jokerSlide.startY;
+      const elapsed = Math.max(1, performance.now() - self.jokerSlide.startTime);
+      const velocity = dy / elapsed; // px per ms
+
+      // Short tap on handle/header toggles slide down / slide up smoothly
+      if (Math.abs(dy) < 9 && elapsed < 300) {
+        self.sound.playPickup(0);
+        self._setJokerCollapsed(!self.jokerCollapsed);
+        return;
+      }
+
+      if (self.jokerCollapsed) {
+        if (dy < -32 || velocity < -0.35) {
+          self.sound.playPickup(0);
+          self._setJokerCollapsed(false);
+        } else if (dy > 62 || velocity > 0.55) {
+          self._closeJokerModal();
+        } else {
+          self._setJokerCollapsed(true);
+        }
+      } else {
+        if (dy > 240) {
+          self._closeJokerModal();
+        } else if (dy > 44 || velocity > 0.38) {
+          self.sound.playPickup(0);
+          self._setJokerCollapsed(true);
+        } else {
+          self._setJokerCollapsed(false);
+        }
+      }
+    };
+
+    if (this.jokerSheetHandle) {
+      this.jokerSheetHandle.addEventListener('pointerdown', startDrag);
+      this.jokerSheetHandle.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          self._setJokerCollapsed(!self.jokerCollapsed);
+        }
+      });
+    }
+    if (headEl) {
+      headEl.addEventListener('pointerdown', startDrag);
+    }
+    window.addEventListener('pointermove', moveDrag);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
   };
 
   App.prototype._applyJokerChoice = function (optionIndex) {
@@ -1955,7 +2910,7 @@
     const res = this.engine.applyJokerSwap(slot, optionIndex);
     if (!res) return;
 
-    this._closeModal(this.jokerModal);
+    this._closeJokerModal();
     this.sound.playJokerSwap();
 
     // Celebratory sparkles on the swapped tray slot!

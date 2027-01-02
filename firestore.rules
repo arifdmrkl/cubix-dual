@@ -1,26 +1,271 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Cubix Dual (Block Blast iOS / Web)
+// ===============================================================
+//
+// Architecture Note:
+//   Cubix Dual communicates with Cloud Firestore via the REST API
+//   without Firebase Authentication (public anonymous arcade play).
+//   No PII (emails, phone numbers, addresses, device tokens) is stored
+//   in any collection. Access control relies on strict schema
+//   enforcement (hasOnly/hasAll), type/length limits, server-side
+//   anti-cheat plausibility bounds, monotonic anti-downgrade checks,
+//   and leader-name matching for room administration.
+//
+// Collection: rooms/{seed}
+// Document ID: Normalized seed code (1..48 chars, e.g. "AB12-CD34")
+// Fields:
+//   - seed: string (required, immutable, == document ID, 1..48 chars)
+//   - leader: string (required, 1..18 chars) - Room leader display name
+//   - resetEpoch: int (required, == 1 on create, +1 per leader reset)
+//   - resetBy: string (optional on create, required on update, 1..18 chars,
+//                      must match previous resource.data.leader case-insensitively on update)
+//   - updatedAt: int (optional, > 0, Unix epoch ms)
+//
+// Subcollection: rooms/{seed}/epochs/{epoch}/scores/{playerKey}
+// Document ID: Sanitized lowercase player key (1..48 chars)
+// Fields:
+//   - seed: string (required, immutable, == parent room seed, 1..48 chars)
+//   - playerName: string (required, case-insensitive immutable on update, 1..18 chars)
+//   - score: int (required, >= 0, bounded by anti-cheat formula)
+//   - levelReached: int (required, >= 1, <= (movesCount / 2) + 2)
+//   - maxCombo: int (required, >= 0, <= totalLines)
+//   - movesCount: int (required, >= 1)
+//   - totalLines: int (required, >= 0, <= movesCount * 6)
+//   - durationMs: int (required, >= 150, and >= movesCount * 150 when movesCount >= 4)
+//   - moveHash: string (required, regex ^[0-9A-F]{8}$)
+//   - proofToken: string (required, regex ^[0-9A-F]{16}$)
+//   - verified: bool (required, == true)
+//   - createdAt: int (required, > 0, Unix epoch ms)
+//
+// Subcollection: rooms/{seed}/epochs/{epoch}/kicked/{playerKey}
+// Document ID: Sanitized lowercase player key (1..48 chars)
+// Fields:
+//   - seed: string (required, immutable, == parent room seed, 1..48 chars)
+//   - playerKey: string (required, immutable, == document ID, 1..48 chars)
+//   - playerName: string (required, 1..18 chars, cannot equal kickedBy case-insensitively)
+//   - kickedBy: string (required, 1..18 chars, must equal parent room leader case-insensitively)
+//   - kickedAt: int (required, > 0, Unix epoch ms)
+//
+// Collection: global_classic/{playerKey}
+// Document ID: Sanitized lowercase player key (1..48 chars)
+// Fields:
+//   - mode: string (required, == 'classic')
+//   - playerName: string (required, case-insensitive immutable on update, 1..18 chars)
+//   - score: int (required, >= 0, monotonic non-decreasing on update, bounded by anti-cheat formula)
+//   - maxCombo: int (required, >= 0, <= totalLines)
+//   - totalLines: int (required, >= 0, <= movesCount * 6)
+//   - movesCount: int (required, >= 1)
+//   - durationMs: int (required, >= 150, and >= movesCount * 150 when movesCount >= 4)
+//   - moveHash: string (required, regex ^[0-9A-F]{8}$)
+//   - proofToken: string (required, regex ^[0-9A-F]{16}$)
+//   - verified: bool (required, == true)
+//   - updatedAt: int (required, > 0, Unix epoch ms)
+//
+// Collection: global_adventure/{playerKey}
+// Document ID: Sanitized lowercase player key (1..48 chars)
+// Fields:
+//   - mode: string (required, == 'adventure')
+//   - playerName: string (required, case-insensitive immutable on update, 1..18 chars)
+//   - levelReached: int (required, 1..500, monotonic on update)
+//   - score: int (required, >= 0, monotonic when levelReached unchanged, bounded by anti-cheat formula)
+//   - maxCombo: int (required, >= 0, <= totalLines)
+//   - totalLines: int (required, >= 0, <= movesCount * 6)
+//   - movesCount: int (required, >= 1)
+//   - durationMs: int (required, >= 150)
+//   - moveHash: string (required, regex ^[0-9A-F]{8}$)
+//   - proofToken: string (required, regex ^[0-9A-F]{16}$)
+//   - verified: bool (required, == true)
+//   - updatedAt: int (required, > 0, Unix epoch ms)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function isValidId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 48;
+    }
+
+    function isValidPlayerName(val) {
+      return val is string && val.size() >= 1 && val.size() <= 18;
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val > 0;
+    }
+
+    function isNonNegativeInt(val) {
+      return val is int && val >= 0;
+    }
+
+    function isValidProofToken(val) {
+      return val is string && val.matches('^[0-9A-F]{16}$');
+    }
+
+    function isValidMoveHash(val) {
+      return val is string && val.matches('^[0-9A-F]{8}$');
+    }
+
+    function isValidVerifiedFlag(val) {
+      return val is bool && val == true;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidRoom(d, seed) {
+      return hasOnlyAllowedFields(d, ['seed', 'leader', 'resetEpoch', 'resetBy', 'updatedAt'])
+        && hasRequiredFields(d, ['seed', 'leader', 'resetEpoch'])
+        && isValidId(seed)
+        && d.seed is string && d.seed == seed
+        && isValidPlayerName(d.leader)
+        && isPositiveInt(d.resetEpoch)
+        && (!('resetBy' in d) || isValidPlayerName(d.resetBy))
+        && (!('updatedAt' in d) || isPositiveInt(d.updatedAt));
+    }
+
+    // Server-side anti-cheat plausibility checks for Seed Room epoch scores
+    function isValidScore(d, seed) {
+      return hasOnlyAllowedFields(d, [
+          'seed', 'playerName', 'score', 'levelReached', 'maxCombo',
+          'movesCount', 'totalLines', 'durationMs', 'moveHash',
+          'proofToken', 'verified', 'createdAt'
+        ])
+        && hasRequiredFields(d, [
+          'seed', 'playerName', 'score', 'levelReached', 'maxCombo',
+          'movesCount', 'totalLines', 'durationMs', 'moveHash',
+          'proofToken', 'verified', 'createdAt'
+        ])
+        && isValidId(seed)
+        && d.seed is string && d.seed == seed
+        && isValidPlayerName(d.playerName)
+        && isNonNegativeInt(d.score)
+        && isPositiveInt(d.levelReached)
+        && isNonNegativeInt(d.maxCombo)
+        && isPositiveInt(d.movesCount)
+        && isNonNegativeInt(d.totalLines)
+        && d.durationMs is int && d.durationMs >= 150
+        && isValidProofToken(d.proofToken)
+        && isValidMoveHash(d.moveHash)
+        && isValidVerifiedFlag(d.verified)
+        && isPositiveInt(d.createdAt)
+        && d.maxCombo <= d.totalLines
+        && d.totalLines <= d.movesCount * 6
+        && d.levelReached <= (d.movesCount / 2) + 2
+        && (d.movesCount < 4 || d.durationMs >= d.movesCount * 150)
+        && d.score <= (d.movesCount * 12) + (d.totalLines * 260) + (d.maxCombo * d.totalLines * 40) + (d.levelReached * 400);
+    }
+
+    function isValidKick(d, seed, playerKey) {
+      return hasOnlyAllowedFields(d, ['seed', 'playerKey', 'playerName', 'kickedBy', 'kickedAt'])
+        && hasRequiredFields(d, ['seed', 'playerKey', 'playerName', 'kickedBy', 'kickedAt'])
+        && isValidId(seed)
+        && isValidId(playerKey)
+        && d.seed is string && d.seed == seed
+        && d.playerKey is string && d.playerKey == playerKey
+        && isValidPlayerName(d.playerName)
+        && isValidPlayerName(d.kickedBy)
+        && isPositiveInt(d.kickedAt)
+        && d.kickedBy.lower() == get(/databases/$(database)/documents/rooms/$(seed)).data.leader.lower()
+        && d.kickedBy.lower() != d.playerName.lower();
+    }
+
+    function isValidGlobalClassicScore(d) {
+      return hasOnlyAllowedFields(d, [
+          'mode', 'playerName', 'score', 'maxCombo', 'totalLines',
+          'movesCount', 'durationMs', 'moveHash', 'proofToken',
+          'verified', 'updatedAt'
+        ])
+        && hasRequiredFields(d, [
+          'mode', 'playerName', 'score', 'maxCombo', 'totalLines',
+          'movesCount', 'durationMs', 'moveHash', 'proofToken',
+          'verified', 'updatedAt'
+        ])
+        && d.mode is string && d.mode == 'classic'
+        && isValidPlayerName(d.playerName)
+        && isNonNegativeInt(d.score)
+        && isNonNegativeInt(d.maxCombo)
+        && isNonNegativeInt(d.totalLines)
+        && isPositiveInt(d.movesCount)
+        && d.durationMs is int && d.durationMs >= 150
+        && isValidProofToken(d.proofToken)
+        && isValidMoveHash(d.moveHash)
+        && isValidVerifiedFlag(d.verified)
+        && isPositiveInt(d.updatedAt)
+        && d.maxCombo <= d.totalLines
+        && d.totalLines <= d.movesCount * 6
+        && (d.movesCount < 4 || d.durationMs >= d.movesCount * 150)
+        && d.score <= (d.movesCount * 12) + (d.totalLines * 260) + (d.maxCombo * d.totalLines * 40) + 600;
+    }
+
+    function isValidGlobalAdventureScore(d) {
+      return hasOnlyAllowedFields(d, [
+          'mode', 'playerName', 'levelReached', 'score', 'maxCombo',
+          'totalLines', 'movesCount', 'durationMs', 'moveHash',
+          'proofToken', 'verified', 'updatedAt'
+        ])
+        && hasRequiredFields(d, [
+          'mode', 'playerName', 'levelReached', 'score', 'maxCombo',
+          'totalLines', 'movesCount', 'durationMs', 'moveHash',
+          'proofToken', 'verified', 'updatedAt'
+        ])
+        && d.mode is string && d.mode == 'adventure'
+        && isValidPlayerName(d.playerName)
+        && d.levelReached is int && d.levelReached >= 1 && d.levelReached <= 500
+        && isNonNegativeInt(d.score)
+        && isNonNegativeInt(d.maxCombo)
+        && isNonNegativeInt(d.totalLines)
+        && isPositiveInt(d.movesCount)
+        && d.durationMs is int && d.durationMs >= 150
+        && isValidProofToken(d.proofToken)
+        && isValidMoveHash(d.moveHash)
+        && isValidVerifiedFlag(d.verified)
+        && isPositiveInt(d.updatedAt)
+        && d.maxCombo <= d.totalLines
+        && d.totalLines <= d.movesCount * 6
+        && d.score <= (d.movesCount * 12) + (d.totalLines * 260) + (d.maxCombo * d.totalLines * 40) + (d.levelReached * 500);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
     // Seed Rooms: rooms/{seed}
+    // ===============================================================
+
     match /rooms/{seed} {
       allow read: if true;
 
       // Anyone can initialize a brand-new room with resetEpoch == 1
-      allow create: if request.resource.data.seed == seed
-        && request.resource.data.leader is string
-        && request.resource.data.leader.size() >= 1
-        && request.resource.data.leader.size() <= 18
+      allow create: if isValidRoom(request.resource.data, seed)
         && request.resource.data.resetEpoch == 1;
 
       // Leader-only room reset: strictly enforces that resetBy matches the room leader
       // and resetEpoch increments by exactly +1
-      allow update: if request.resource.data.seed == seed
+      allow update: if isValidRoom(request.resource.data, seed)
+        && request.resource.data.seed == resource.data.seed
         && request.resource.data.resetEpoch == resource.data.resetEpoch + 1
-        && request.resource.data.leader is string
-        && request.resource.data.leader.size() >= 1
-        && request.resource.data.leader.size() <= 18
-        && request.resource.data.resetBy is string
+        && ('resetBy' in request.resource.data)
         && request.resource.data.resetBy.lower() == resource.data.leader.lower();
 
       allow delete: if false;
@@ -29,30 +274,78 @@ service cloud.firestore {
       match /epochs/{epoch}/scores/{playerKey} {
         allow read: if true;
 
-        allow create, update: if isValidScore(request.resource.data, seed);
+        allow create: if isValidId(playerKey)
+          && exists(/databases/$(database)/documents/rooms/$(seed))
+          && !exists(/databases/$(database)/documents/rooms/$(seed)/epochs/$(epoch)/kicked/$(playerKey))
+          && isValidScore(request.resource.data, seed);
+
+        allow update: if isValidId(playerKey)
+          && exists(/databases/$(database)/documents/rooms/$(seed))
+          && !exists(/databases/$(database)/documents/rooms/$(seed)/epochs/$(epoch)/kicked/$(playerKey))
+          && isValidScore(request.resource.data, seed)
+          && request.resource.data.playerName.lower() == resource.data.playerName.lower()
+          && (
+            request.resource.data.levelReached > resource.data.levelReached
+            || (
+              request.resource.data.levelReached == resource.data.levelReached
+              && request.resource.data.score >= resource.data.score
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Leader Kick List: rooms/{seed}/epochs/{epoch}/kicked/{playerKey}
+      match /epochs/{epoch}/kicked/{playerKey} {
+        allow read: if true;
+
+        allow create, update: if exists(/databases/$(database)/documents/rooms/$(seed))
+          && isValidKick(request.resource.data, seed, playerKey);
+
         allow delete: if false;
       }
     }
 
-    // Server-side anti-cheat plausibility checks enforced by Google Cloud Firestore
-    function isValidScore(d, seed) {
-      return d.seed == seed
-        && d.playerName is string
-        && d.playerName.size() >= 1
-        && d.playerName.size() <= 18
-        && d.score is int && d.score >= 0
-        && d.levelReached is int && d.levelReached >= 1
-        && d.maxCombo is int && d.maxCombo >= 0
-        && d.movesCount is int && d.movesCount >= 1
-        && d.totalLines is int && d.totalLines >= 0
-        && d.durationMs is int && d.durationMs >= 150
-        && d.proofToken is string && d.proofToken.matches('^[0-9A-F]{16}$')
-        && d.moveHash is string && d.moveHash.matches('^[0-9A-F]{8}$')
-        && d.maxCombo <= d.totalLines
-        && d.totalLines <= d.movesCount * 6
-        && d.levelReached <= (d.movesCount / 2) + 2
-        && (d.movesCount < 4 || d.durationMs >= d.movesCount * 150)
-        && d.score <= (d.movesCount * 12) + (d.totalLines * 260) + (d.maxCombo * d.totalLines * 40) + (d.levelReached * 400);
+    // ===============================================================
+    // Global Classic Leaderboard: global_classic/{playerKey}
+    // ===============================================================
+
+    match /global_classic/{playerKey} {
+      allow read: if true;
+
+      allow create: if isValidId(playerKey)
+        && isValidGlobalClassicScore(request.resource.data);
+
+      allow update: if isValidId(playerKey)
+        && isValidGlobalClassicScore(request.resource.data)
+        && request.resource.data.score >= resource.data.score
+        && request.resource.data.playerName.lower() == resource.data.playerName.lower();
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Global Adventure Leaderboard: global_adventure/{playerKey}
+    // ===============================================================
+
+    match /global_adventure/{playerKey} {
+      allow read: if true;
+
+      allow create: if isValidId(playerKey)
+        && isValidGlobalAdventureScore(request.resource.data);
+
+      allow update: if isValidId(playerKey)
+        && isValidGlobalAdventureScore(request.resource.data)
+        && (
+          request.resource.data.levelReached > resource.data.levelReached
+          || (
+            request.resource.data.levelReached == resource.data.levelReached
+            && request.resource.data.score >= resource.data.score
+          )
+        )
+        && request.resource.data.playerName.lower() == resource.data.playerName.lower();
+
+      allow delete: if false;
     }
   }
 }
